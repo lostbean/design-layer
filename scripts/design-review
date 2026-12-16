@@ -28,6 +28,23 @@ from review_model import compare, coverage, empty_notice, part_outline, render_s
 from review_pdf import Side, compose
 from typst_policy import command as typst_command, environment as typst_environment
 
+# A git hook runs with GIT_DIR, GIT_INDEX_FILE and similar variables exported,
+# and without GIT_WORK_TREE. Git then takes the current directory as the top
+# of the work tree, so a `git -C <root>` call for a nested project would read
+# ignore rules and tracked files against the wrong tree. This tool locates the
+# repository from the path it is given, so it never inherits one.
+for _git_variable in (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_PREFIX",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_IMPLICIT_WORK_TREE",
+):
+    os.environ.pop(_git_variable, None)
+
 
 def git(directory: Path, *args: str) -> bytes:
     return subprocess.run(

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The checks no longer take the repository from an inherited git
+  environment. A commit hook exports `GIT_DIR` and `GIT_INDEX_FILE` without
+  `GIT_WORK_TREE`, so git took the current directory as the top of the work
+  tree. A nested project checked from a hook then read ignore rules against
+  the wrong tree and judged ignored files, such as fetched dependencies under
+  `build/`, as layer artifacts. `layer-integrity`, `design-units` and
+  `design-review` drop those variables and locate the repository from the
+  path they are given.
+
 - `design-check` and `design-aggregate --check` accept `--no-rendered-file`
   for a host that does not commit `docs/design/design-layer.pdf`. The layer is
   still compiled, so one that does not render fails and guidelines are still

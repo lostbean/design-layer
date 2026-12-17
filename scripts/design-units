@@ -116,6 +116,24 @@ from dataclasses import dataclass, field
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
+# A git hook runs with GIT_DIR, GIT_INDEX_FILE and similar variables exported,
+# and without GIT_WORK_TREE. Git then takes the current directory as the top
+# of the work tree, so a `git -C <root>` call for a nested project would read
+# ignore rules and tracked files against the wrong tree. This tool locates the
+# repository from the path it is given, so it never inherits one.
+for _git_variable in (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_PREFIX",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_IMPLICIT_WORK_TREE",
+):
+    os.environ.pop(_git_variable, None)
+
+
 USAGE = (
     "usage: design-units <layer-root> [repo-root] [--check] "
     "[--nested-project <repo-relative-project-root>]... "

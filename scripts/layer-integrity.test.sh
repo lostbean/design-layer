@@ -971,6 +971,25 @@ echo "# a legacy markdown design doc, gitignored" >"$SR2/scratch/design.md"
 assert_exit 0 "a gitignored markdown design doc does not trip the refusal" -- "$CHECK" "$SR2"
 assert_not_contains "authored in Markdown" "the pruned markdown file is never seen"
 
+# --- Scenario (r3): a git hook's environment does not move the work tree ------
+# A pre-commit hook runs with GIT_DIR (and GIT_INDEX_FILE) exported and no
+# GIT_WORK_TREE. Git then takes the current directory as the top of the work
+# tree, so a check of a NESTED project root read the repository's ignore rules
+# from the wrong place and walked its gitignored build/ tree as layer files.
+# The checker locates the repository from the path it is given, never from an
+# inherited environment.
+SR3="$TMP/r3"
+mkdir -p "$SR3"
+git -C "$SR3" init -q
+printf 'build/\n' >"$SR3/.gitignore"
+build_single "$SR3/sub"
+mkdir -p "$SR3/sub/build/packages/dep/docs"
+printf '# Coverage\n\n| Part | Owner |\n| --- | --- |\n| x | [ADR](adr/0009-gone.md#adr-0009) |\n' \
+  >"$SR3/sub/build/packages/dep/docs/COVERAGE.md"
+assert_exit 0 "a nested root under a hook's GIT_DIR still prunes ignored trees" -- \
+  env GIT_DIR="$SR3/.git" GIT_INDEX_FILE="$SR3/.git/index" "$CHECK" "$SR3/sub"
+assert_not_contains "build/packages" "no violation mentions the ignored build tree"
+
 # --- Scenario (s): copy-installed sibling schema lookup -> exit 0 -------------
 # The distribution contract (scripts_contract.distribution) copy-installs the
 # checker and design-schema.json side by side in a target repo's scripts/.

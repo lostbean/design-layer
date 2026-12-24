@@ -245,6 +245,159 @@
 )
 
 #section(
+  title: "Workflows",
+  lead: "A workflow is a unit whose rules are data.",
+  body: [
+    #workflow(
+      id: "gallery-tariff-switch",
+      title: "Tariff switch",
+      overview: [Moves a household to the tariff of an offer it accepted.],
+      key: (at: "household"),
+      commands: (
+        (id: "start", from: [the offer workflow]),
+        (id: "debt-answered", from: [billing]),
+        (id: "reviewed", from: [a person]),
+        (id: "grid-answered", from: [the grid operator]),
+        (id: "withdraw", from: [the household]),
+        (id: "time-up", from: ("gallery-tariff-switch",)),
+      ),
+      states: (
+        "new", "checking", "review", "asking-grid", "scheduled",
+        "active", "refused", "withdrawn",
+      ),
+      initial: "new",
+      ends: ("active", "refused", "withdrawn"),
+      rules: (
+        (from: "new", on: "start", to: "checking", react: ("debt-question",)),
+        (from: "checking", on: "debt-answered", when: [there is no debt],
+          to: "asking-grid", react: ("grid-order",)),
+        (from: "checking", on: "debt-answered", when: [the debt is small],
+          to: "review", react: ("review waits",)),
+        (from: "checking", on: "debt-answered", when: [the debt is large],
+          to: "refused"),
+        (from: "review", on: "reviewed", when: [approved], to: "asking-grid",
+          react: ("grid-order",)),
+        (from: "review", on: "reviewed", when: [rejected], to: "refused"),
+        (from: "review", on: "time-up", to: "refused"),
+        (from: ("checking", "review"), on: "withdraw", to: "withdrawn"),
+        (from: "asking-grid", on: "grid-answered", when: [accepted],
+          change: [the first month is fixed], to: "scheduled"),
+        (from: "asking-grid", on: "grid-answered", when: [refused],
+          to: "refused"),
+        (from: "scheduled", on: "time-up", to: "active",
+          react: ("tariff-change",)),
+      ),
+      refusals: ((id: "not-now", when: [the state does not take it]),),
+      facts: ("offers",),
+      saves: ("switches",),
+      effects: (
+        (publish: "debt-question", to: [billing]),
+        (publish: "grid-order", to: [the grid operator]),
+        (send: "tariff-change", to: [the contract workflow]),
+        (arm: "review waits", command: "time-up", due: [after 5 days]),
+      ),
+      invariants: ([A household has at most one open switch.],),
+      verification: [The rules are tested without a database.],
+      paths: (),
+    )
+
+    #workflow(
+      id: "gallery-tariff-sale",
+      title: "Tariff sale",
+      overview: [Puts a tariff on sale. It keeps no lifecycle, so it declares
+        no states.],
+      key: (apart: "tariff"),
+      commands: ((id: "offer-tariff", from: [an operator]),),
+      states: (),
+      rules: (
+        (on: "offer-tariff", when: [the prices are new],
+          change: [the tariff is stored]),
+      ),
+      refusals: ((id: "tariff-exists", when: [the id is taken]),),
+      facts: (),
+      saves: ("tariffs",),
+      effects: (),
+      invariants: (),
+      verification: [The rules are tested without a database.],
+      paths: (),
+    )
+
+    #bounded-context(
+      id: "gallery-lending",
+      title: "Lending",
+      overview: [Decides who has which copy of a book.],
+      root: "branch",
+      outside: (
+        (id: "reader", role: [Borrows and returns copies.]),
+        (id: "post", role: [Delivers reminders.]),
+      ),
+      data: (
+        (id: "copies", key: ("branch", "copy"), holds: [Whether it can be lent]),
+        (id: "loans", key: ("branch", "copy"), holds: [The reader and the due day],
+          refers: ((to: "copies", cardinality: "0..1 : 1",
+            on: ("branch", "copy"), by: "foreign-key"),)),
+      ),
+      shared-rules: (
+        (rule: [A withdrawn copy is not on loan.], over: ("copies", "loans"),
+          enforcement: "mechanism", by: [a foreign key]),
+      ),
+      workflows: (
+        workflow(
+          id: "gallery-loan",
+          title: "Loan",
+          overview: [Lends one copy and takes it back.],
+          key: (under: ("branch", "copy")),
+          commands: (
+            (id: "borrow", from: "reader"),
+            (id: "return", from: "reader"),
+            (id: "remind", from: "gallery-loan"),
+          ),
+          states: ("available", "lent"),
+          initial: "available",
+          rules: (
+            (from: "available", on: "borrow", when: [the copy can be lent],
+              to: "lent", react: ("loan is due",)),
+            (from: "lent", on: "remind", change: [one more reminder], to: "lent",
+              react: ("loan is due", "reminder")),
+            (from: "lent", on: "return", to: "available", react: ("inspect",)),
+          ),
+          refusals: ((id: "not-available", when: [somebody has the copy]),),
+          facts: ("copies",),
+          saves: ("loans",),
+          effects: (
+            (arm: "loan is due", command: "remind", due: [on the due day]),
+            (publish: "reminder", to: "post"),
+            (send: "inspect", to: "gallery-copy"),
+          ),
+          invariants: (),
+          verification: [The rules are tested without a database.],
+          paths: (),
+        ),
+        workflow(
+          id: "gallery-copy",
+          title: "Copy",
+          overview: [Decides whether a returned copy can be lent again.],
+          key: (under: ("branch", "copy")),
+          commands: ((id: "inspect", from: "gallery-loan"),),
+          states: (),
+          rules: ((on: "inspect", change: [the condition of the copy],
+            react: ("copy-inspected",)),),
+          refusals: (),
+          facts: (),
+          saves: ("copies",),
+          effects: ((announce: "copy-inspected", key: [branch and copy]),),
+          invariants: (),
+          verification: [The rules are tested without a database.],
+          paths: (),
+        ),
+      ),
+      verification: [The gallery renders.],
+      paths: (),
+    )
+  ],
+)
+
+#section(
   title: "Magnitudes and breadth",
   lead: "A tile states a fact; a coverage row states a decision.",
   body: [

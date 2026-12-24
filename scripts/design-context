@@ -33,6 +33,10 @@ SELECTOR_MODES = frozenset({"section", "unit", "path"})
 # A guideline note is a diagnostic the compile records for `lint`; it is never
 # document content, and `render` and `check` accept a layer that carries one.
 GUIDELINE_LABEL = "<design-guideline>"
+# The ids a workflow leaves for the bounded context that compares it. The
+# comparison happens in the library; the unit beside the mark carries the text.
+WORKFLOW_LABEL = "<design-workflow>"
+SILENT_LABELS = frozenset({GUIDELINE_LABEL, WORKFLOW_LABEL})
 MANIFEST_FORMAT = "design-context-manifest/v1"
 
 # Layout-only wrappers. They place, rotate, or paginate content without adding
@@ -120,6 +124,7 @@ SEMANTIC_FIELDS = {
         "paths",
         "body",
     },
+    "workflow": {"key", "facts", "states", "initial", "ends", "rules", "refusals"},
 }
 # Markdown has six heading levels, and a unit's heading level is its depth. A
 # unit nested past the sixth level has no heading the section index can read.
@@ -545,7 +550,7 @@ def content_text(
             raise ProjectionError(f"reference target is invalid at {path}")
         label = target[1:-1]
         return f"[{label}](#{label})"
-    if function == "metadata" and value.get("label") == GUIDELINE_LABEL:
+    if function == "metadata" and value.get("label") in SILENT_LABELS:
         return ""
     if function == "metadata" and value.get("label") == LABEL:
         return semantic_markdown(
@@ -1118,7 +1123,7 @@ def projection_visual(
     if not isinstance(value, dict):
         raise ProjectionError(f"section visual is not representable at {path}")
     function = value.get("func")
-    if function == "metadata" and value.get("label") == GUIDELINE_LABEL:
+    if function == "metadata" and value.get("label") in SILENT_LABELS:
         return ""
     if function == "metadata" and value.get("label") == LABEL:
         semantic_value = value.get("value")
@@ -1175,7 +1180,7 @@ def projection_notes(
     if not isinstance(value, dict):
         raise ProjectionError(f"section notes are not representable at {path}")
     function = value.get("func")
-    if function == "metadata" and value.get("label") == GUIDELINE_LABEL:
+    if function == "metadata" and value.get("label") in SILENT_LABELS:
         return ""
     if function == "metadata" and value.get("label") == LABEL:
         semantic_value = value.get("value")
@@ -1434,6 +1439,83 @@ def _state_machine_markdown(
     fields.append("Transitions:\n" + "\n".join(transition_lines))
     heading = f"{'#' * level} state-machine" + (f": {title}" if title else "")
     return "\n\n" + heading + "\n\n" + "\n\n".join(field for field in fields if field) + "\n"
+
+
+def _workflow_markdown(
+    value: dict[str, object],
+    path: str,
+    term_titles: Mapping[str, str] | None,
+    context_names: frozenset[str] | None,
+) -> str:
+    """The model inside a workflow's unit, as labelled paragraphs.
+
+    It writes no heading: the unit that holds it already carries one, and the
+    commands and effects are in that unit's interface and side effects.
+    """
+
+    def text(item: object, where: str) -> str:
+        return field_text(item, f"{path}.{where}", term_titles, context_names)
+
+    def names(field: str) -> list[str]:
+        items = value.get(field)
+        if not isinstance(items, list):
+            raise ProjectionError(f"workflow {field} is not an array at {path}")
+        return [text(item, f"{field}[{index}]") for index, item in enumerate(items)]
+
+    rules = value.get("rules")
+    if not isinstance(rules, list) or not rules:
+        raise ProjectionError(f"workflow rules are not a filled array at {path}")
+    states = names("states")
+    parts = [
+        f"Key: {text(value.get('key'), 'key')}",
+        "Facts: " + (", ".join(names("facts")) or "none"),
+    ]
+    if states:
+        parts.append("States: " + ", ".join(states))
+        parts.append(f"Starts in: {text(value.get('initial'), 'initial')}")
+        parts.append("Ends in: " + (", ".join(names("ends")) or "none"))
+    # Rules stand under the states they start in, as they do on the page.
+    groups: dict[str, list[str]] = {}
+    for index, rule in enumerate(rules):
+        where = f"rules[{index}]"
+        if not isinstance(rule, dict):
+            raise ProjectionError(f"workflow rule is not an object at {path}.{where}")
+        expect_keys(
+            rule, {"from", "on", "when", "change", "to", "react"}, f"{path}.{where}"
+        )
+        sources, react = rule.get("from"), rule.get("react")
+        if not isinstance(sources, list) or not isinstance(react, list):
+            raise ProjectionError(f"workflow rule is invalid at {path}.{where}")
+        line = text(rule.get("on"), f"{where}.on")
+        if rule.get("when") is not None:
+            line += f" [{text(rule['when'], f'{where}.when')}]"
+        if sources:
+            line += f" -> {text(rule.get('to'), f'{where}.to')}"
+        if rule.get("change") is not None:
+            line += f"; saves: {text(rule['change'], f'{where}.change')}"
+        if react:
+            line += "; asks for: " + ", ".join(
+                text(item, f"{where}.react") for item in react
+            )
+        origin = " or ".join(text(item, f"{where}.from") for item in sources)
+        groups.setdefault(origin, []).append(f"- {line}")
+    for origin, lines in groups.items():
+        parts.append((f"Rules in {origin}:" if origin else "Rules:") + "\n" + "\n".join(lines))
+    refusals = value.get("refusals")
+    if not isinstance(refusals, list):
+        raise ProjectionError(f"workflow refusals are not an array at {path}")
+    refused = []
+    for index, refusal in enumerate(refusals):
+        where = f"refusals[{index}]"
+        if not isinstance(refusal, dict):
+            raise ProjectionError(f"workflow refusal is not an object at {path}.{where}")
+        expect_keys(refusal, {"id", "when"}, f"{path}.{where}")
+        refused.append(
+            f"- {text(refusal.get('id'), f'{where}.id')}: "
+            f"{text(refusal.get('when'), f'{where}.when')}"
+        )
+    parts.append("Refusals:\n" + "\n".join(refused) if refused else "Refusals: none")
+    return "\n\n" + "\n\n".join(parts) + "\n"
 
 
 def _sequence_step_lines(
@@ -1995,6 +2077,8 @@ def semantic_markdown(
     if kind == "state-machine":
         level = heading_level if heading_level is not None else 3
         return _state_machine_markdown(value, path, level, term_titles, context_names)
+    if kind == "workflow":
+        return _workflow_markdown(value, path, term_titles, context_names)
     if kind == "sequence":
         level = heading_level if heading_level is not None else 3
         return _sequence_markdown(value, path, level, term_titles, context_names)

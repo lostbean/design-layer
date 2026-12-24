@@ -59,18 +59,20 @@ The root design document also carries the layer's foundation: at least one goal,
 
 Every other block is optional. Use one only when its rule holds:
 
-| Block                    | Use it when                                                                | Never for                    |
-| ------------------------ | -------------------------------------------------------------------------- | ---------------------------- |
-| behavior                 | A person or caller acts on the unit and the outcome depends on conditions  | Internal modules             |
-| entity                   | The data's shape is a contract: persisted, or read by another unit         | Every table                  |
-| state-machine            | Three or more states and an illegal transition would be a bug              | A status flag                |
-| sequence                 | Three or more parties and the order or a failure between them is the point | A call chain inside one unit |
-| diagram                  | Relationships a list cannot hold; one question per diagram                 | Restating the folder tree    |
-| pseudocode               | The branch order of a procedure is itself the design                       | Describing code that exists  |
-| contract                 | Two independently owned units agree on something                           | A unit's own interface       |
-| formula                  | A calculation is a domain rule                                             | Arithmetic                   |
-| goal, no-goal, principle | The root, or a context whose aims differ from the root                     | Every document               |
-| ADR                      | Costly to reverse, surprising, a real trade-off                            | Routine choices              |
+| Block                    | Use it when                                                                | Never for                        |
+| ------------------------ | -------------------------------------------------------------------------- | -------------------------------- |
+| behavior                 | A person or caller acts on the unit and the outcome depends on conditions  | Internal modules                 |
+| entity                   | The data's shape is a contract: persisted, or read by another unit         | Every table                      |
+| workflow                 | A part decides commands one at a time, and its rules are the design        | A pipeline or a function library |
+| bounded-context          | Several workflows share data, or send each other commands                  | Grouping source folders          |
+| state-machine            | Three or more states and an illegal transition would be a bug              | A status flag                    |
+| sequence                 | Three or more parties and the order or a failure between them is the point | A call chain inside one unit     |
+| diagram                  | Relationships a list cannot hold; one question per diagram                 | Restating the folder tree        |
+| pseudocode               | The branch order of a procedure is itself the design                       | Describing code that exists      |
+| contract                 | Two independently owned units agree on something                           | A unit's own interface           |
+| formula                  | A calculation is a domain rule                                             | Arithmetic                       |
+| goal, no-goal, principle | The root, or a context whose aims differ from the root                     | Every document                   |
+| ADR                      | Costly to reverse, surprising, a real trade-off                            | Routine choices                  |
 
 A section, a subsection, and prose remain available for explanation that belongs to no single unit. Write a section or a subsection in the document body, never inside a unit: within a unit, a nested unit carries the structure. A fixed section order, a `System at a glance` section, and an `End-to-end walkthrough` section are conventions of the root document only.
 
@@ -103,15 +105,16 @@ Adapt the questions to the system: libraries emphasize host responsibilities, re
 
 A unit's contract answers most questions. Add a block from the table in step 2 only when its rule holds, and choose the smallest representation that answers the question:
 
-| Meaning                                     | Carrier                                                                          |
-| ------------------------------------------- | -------------------------------------------------------------------------------- |
-| Purpose, rationale, limits                  | Short prose and applicable foundation blocks                                     |
-| Boundaries, responsibilities, relationships | `diagram`; `components` or a table for a short inventory                         |
-| Domain model                                | Prose, table, or semantic diagram; `entity` only when its structured fields help |
-| State evolution                             | `state-machine`, with abstraction limits explained                               |
-| Cooperation over time                       | `sequence` or a short walkthrough                                                |
-| Comparisons                                 | Table; chart only for meaningful quantitative evidence                           |
-| Otherwise inexpressible drawing             | `figure-block` with a raw `typst` body                                           |
+| Meaning                                       | Carrier                                                                          |
+| --------------------------------------------- | -------------------------------------------------------------------------------- |
+| Purpose, rationale, limits                    | Short prose and applicable foundation blocks                                     |
+| Boundaries, responsibilities, relationships   | `diagram`; `components` or a table for a short inventory                         |
+| Domain model                                  | Prose, table, or semantic diagram; `entity` only when its structured fields help |
+| Commands, the rules that decide them, effects | `workflow`; name guards in words, never payload fields                           |
+| State evolution                               | `state-machine`, with abstraction limits explained                               |
+| Cooperation over time                         | `sequence` or a short walkthrough                                                |
+| Comparisons                                   | Table; chart only for meaningful quantitative evidence                           |
+| Otherwise inexpressible drawing               | `figure-block` with a raw `typst` body                                           |
 
 Prefer semantic widgets and solved layout; use `diagram-native` when deliberate positioning conveys meaning. Give each drawing one question, labeled relationships, and a clear scope. Keep ownership, deployment, and temporal views separate when combining them obscures meaning; labels must carry meaning without color. Explain delivery and failure assumptions in adjacent prose.
 

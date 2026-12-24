@@ -363,7 +363,10 @@ PY
       # id proves the block itself drew.
       for mark in designlib "called directly" LICENSE "2.4M" "Pending updates" \
         "ADR-0065" "Ledger store" "rotated in place" "gallery-library" \
-        "One function per block kind." "None"; do
+        "One function per block kind." "None" "gallery-tariff-switch" \
+        "the debt is small" "debt-question" \
+        "gallery-lending" "Shared rules" "keyed by branch" "one or none" \
+        "one instance per branch and copy" "loan is due"; do
         case "$ngtext" in
         *"$mark"*) ;;
         *) ngmissing="$ngmissing [$mark]" ;;

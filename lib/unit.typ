@@ -352,7 +352,12 @@
   list(tight: true, ..value)
 }
 
-#let unit(
+// `sheet` is how a kind of unit draws its own contract instead of the card: a
+// function from the paths row to content. It changes the PAGE and nothing
+// else. The checks, the anchor, the trail, the nesting, and the projection are
+// the same for every unit, whoever draws it.
+#let _unit-with(
+  sheet,
   id: none, title: none, overview: none, interface: none, invariants: none,
   side-effects: none, verification: none, paths: none, ..rest,
 ) = {
@@ -406,38 +411,41 @@
         + "into sibling units")
     }
     [#_review-place("unit", id: id)#heading(level: level)[#title]#label(anchor)]
-    _card(
-      accent: _UNIT-ACCENT,
-      title: text(font: "DejaVu Sans Mono", size: RENDERER-COMPACT, id),
-      furniture: _unit-furniture(role: "unit", color: anatomy.color),
-    )[
-      #set par(justify: false)
-      // A row stays whole across a page break, so a label is never stranded
-      // at the foot of a page above the answer it names. The card itself may
-      // break BETWEEN rows: a long contract is still one card.
-      #for (i, r) in rows.enumerate() [
-        #if i > 0 [ #v(2.5pt) ]
-        #block(width: 100%, breakable: false, _answer-row(
-          r, size: RENDERER-BODY, label-size: RENDERER-META,
-          color: anatomy.color,
-        ))
+    let shown-paths = if paths.len() == 0 {
+      text(fill: MUTED, style: "italic", UNIT-CONTRACT.empty_label)
+    } else {
+      paths.map(p => text(
+        font: "DejaVu Sans Mono", size: RENDERER-COMPACT, p,
+      )).join(h(0.9em))
+    }
+    if sheet != none { sheet(shown-paths) } else {
+      _card(
+        accent: _UNIT-ACCENT,
+        title: text(font: "DejaVu Sans Mono", size: RENDERER-COMPACT, id),
+        furniture: _unit-furniture(role: "unit", color: anatomy.color),
+      )[
+        #set par(justify: false)
+        // A row stays whole across a page break, so a label is never stranded
+        // at the foot of a page above the answer it names. The card itself may
+        // break BETWEEN rows: a long contract is still one card.
+        #for (i, r) in rows.enumerate() [
+          #if i > 0 [ #v(2.5pt) ]
+          #block(width: 100%, breakable: false, _answer-row(
+            r, size: RENDERER-BODY, label-size: RENDERER-META,
+            color: anatomy.color,
+          ))
+        ]
+        // The rule and the paths row travel together, so a page never ends on
+        // a rule that separates the contract from nothing.
+        #block(width: 100%, breakable: false)[
+          #v(3pt) #line(length: 100%, stroke: 0.4pt + HAIRLINE) #v(3pt)
+          #_answer-row(
+            ("paths", shown-paths),
+            size: RENDERER-BODY, label-size: RENDERER-META, color: anatomy.color,
+          )
+        ]
       ]
-      // The rule and the paths row travel together, so a page never ends on
-      // a rule that separates the contract from nothing.
-      #block(width: 100%, breakable: false)[
-        #v(3pt) #line(length: 100%, stroke: 0.4pt + HAIRLINE) #v(3pt)
-        #_answer-row(
-          ("paths", if paths.len() == 0 {
-            text(fill: MUTED, style: "italic", UNIT-CONTRACT.empty_label)
-          } else {
-            paths.map(p => text(
-              font: "DejaVu Sans Mono", size: RENDERER-COMPACT, p,
-            )).join(h(0.9em))
-          }),
-          size: RENDERER-BODY, label-size: RENDERER-META, color: anatomy.color,
-        )
-      ]
-    ]
+    }
     v(0.45em)
     // The body is the unit's own scope for foundation statements: the marks
     // bracket it in the foundation trail, so the document-level order and
@@ -449,3 +457,5 @@
     }
   }
 }
+
+#let unit(..args) = _unit-with(none, ..args)

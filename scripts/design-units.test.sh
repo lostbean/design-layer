@@ -2432,6 +2432,50 @@ has "declares no design_doc.unit_contract" "the failure names the missing schema
 
 # Usage errors.
 run 2 "the generator refuses a missing layer root" -- python3 ./scripts/design-units "$WORK/absent"
+# A WORKFLOW IS A UNIT, across every artifact: its derived interface and side
+# effects reach the folder contract, and a link to its anchor resolves. The
+# integrity check reads ids from source text, so it must know the call by name.
+FLOW="$WORK/flow"
+mkdir -p "$FLOW/docs/design" "$FLOW/src/flow"
+cp -R "$LIB" "$FLOW/docs/design/.render"
+printf 'fn main() {}\n' >"$FLOW/src/flow/lib.rs"
+printf '.render/\n' >"$FLOW/.gitignore"
+printf '#let terms = ()\n' >"$FLOW/docs/design/CONTEXT.typ"
+cat >"$FLOW/docs/design/design.typ" <<'EOF'
+#import ".render/designlib.typ": *
+#let title = [Zflow]
+#let body = [
+  #workflow(
+    title: "Zswitch", overview: "Moves a household.", key: (at: "household"),
+    commands: ((id: "start", from: "a caller"),), id: "switch",
+    states: ("new", "done"), initial: "new", ends: ("done",),
+    rules: ((from: "new", on: "start", to: "done", react: ("order",)),),
+    refusals: ((id: "not-now", when: "it is done"),), facts: (), saves: ("switches",),
+    effects: ((publish: "order", to: "the grid"),),
+    invariants: (), verification: "none", paths: ("src/flow",),
+  )
+]
+EOF
+printf '# Coverage\n\n| Part | Status | Where |\n| --- | --- | --- |\n| Flow | captured | [Zswitch](design/design.typ#unit-switch) |\n' \
+  >"$FLOW/docs/COVERAGE.md"
+(cd "$FLOW" && git init -q . && git add -A) >/dev/null 2>&1
+run 0 "the generator writes a workflow's folder contract" -- \
+  python3 ./scripts/design-units "$FLOW/docs/design" "$FLOW"
+for line in '- `start`, from a caller' '- Saves `switches`' '- Publishes `order` to the grid'; do
+  if grep -qxF -- "$line" "$FLOW/src/flow/AGENTS.md"; then
+    pass_line "the workflow's folder contract states: $line"
+  else
+    fail_line "the workflow's folder contract lacks: $line"
+  fi
+done
+run 0 "layer-integrity resolves a link to a workflow's anchor" -- \
+  python3 ./scripts/layer-integrity "$FLOW"
+# `start` is an id INSIDE the call, a command's, and declares no unit.
+sed 's/#unit-switch/#unit-start/' "$FLOW/docs/COVERAGE.md" >"$WORK/flow-coverage"
+cp "$WORK/flow-coverage" "$FLOW/docs/COVERAGE.md"
+run 1 "layer-integrity refuses a link to a command as if it were a unit" -- \
+  python3 ./scripts/layer-integrity "$FLOW"
+
 run 2 "the generator refuses an unknown option" -- units --frobnicate
 run 2 "the generator refuses a layer outside the repo root" -- \
   python3 ./scripts/design-units "$LAYER" "$REPO/src"

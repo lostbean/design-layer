@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- Added the `#workflow` block: a design unit whose key, commands, states, rules,
+  refusals, and effects are declared once as data. The key says how its instances
+  stand to the root of the context: `at` it, `under` it, or `apart`. The unit's
+  interface and side effects are derived, and the page draws one sheet: what
+  arrives, what is loaded and saved, what is asked for, the states, and the rules
+  under each state. The Markdown projection carries every guard, change, and
+  effect. An undeclared name, a command no rule takes, an effect no rule asks
+  for, two rules nothing tells apart, and an unreachable or dead-end state fail
+  the render. A workflow with no lifecycle declares `states: ()`. Its anchor,
+  folder contract, and `--unit` selector are the unit's. Existing layers are
+  unaffected.
+- Added the `#bounded-context` block: a unit that groups workflows sharing data.
+  It declares the root, who is outside, the data, and the shared rules. It
+  checks each workflow's key against the root and compares both ends of every
+  message. The page lists the workflows by key, between what arrives from outside
+  and what leaves. Data that states how it joins is drawn as a graph: each
+  table with its key, the cardinality at both ends of each relation, and whether
+  a foreign key or only a query keeps it. A cardinality the keys contradict fails
+  the render.
+- `layer-integrity` no longer reports a repeated list of quoted names, such as
+  `("offers", "switches")`, as duplicate prose, nor a repeated relation between
+  data. Either one beside prose still counts.
+
 - The checks no longer take the repository from an inherited git
   environment. A commit hook exports `GIT_DIR` and `GIT_INDEX_FILE` without
   `GIT_WORK_TREE`, so git took the current directory as the top of the work

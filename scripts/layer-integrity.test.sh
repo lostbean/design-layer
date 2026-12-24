@@ -829,6 +829,48 @@ assert_exit 0 "a repeated call line is not duplicate prose" -- "$CHECK" "$SO2"
 assert_contains "layer-integrity OK" "repeated-call run stays clean"
 assert_not_contains "duplicate prose" "no duplicate reported for a repeated call line"
 
+# --- Scenario (o3): a repeated LIST OF NAMES states nothing -> exit 0 ---------
+# Workflows that share data each list it. The exemption covers a run that is
+# entirely quoted names and nothing wider: the same list beside prose counts.
+SO3="$TMP/o3"
+build_single "$SO3"
+cat >>"$SO3/docs/design/design.typ" <<'EOF'
+#let one = (
+  facts: ("offers", "switches", "periods", "uses"),
+  saves: ("offers", "switches", "periods", "uses"),
+)
+EOF
+assert_exit 0 "a repeated list of names is not duplicate prose" -- "$CHECK" "$SO3"
+assert_not_contains "duplicate prose" "no duplicate reported for a repeated name list"
+SO5="$TMP/o5"
+build_single "$SO5"
+cat >>"$SO5/docs/design/design.typ" <<'EOT'
+#let one = (
+  refers: ((to: "tariffs", cardinality: "0..n : 1", on: ("house_id", "number = switch"), by: "foreign-key"),),
+  refers: ((to: "tariffs", cardinality: "0..n : 1", on: ("house_id", "number = switch"), by: "foreign-key"),),
+)
+EOT
+assert_exit 0 "two tables may refer to a third in the same way" -- "$CHECK" "$SO5"
+SO6="$TMP/o6"
+build_single "$SO6"
+cat >>"$SO6/docs/design/design.typ" <<'EOT'
+#let one = (
+  (cardinality: "0..n : 1", holds: [the price a household pays each month]),
+  (cardinality: "0..n : 1", holds: [the price a household pays each month]),
+)
+EOT
+assert_exit 1 "prose beside a cardinality still counts" -- "$CHECK" "$SO6"
+SO4="$TMP/o4"
+build_single "$SO4"
+cat >>"$SO4/docs/design/design.typ" <<'EOF'
+#let one = (
+  (over: ("offers", "switches"), by: [closing refuses while one is open]),
+  (over: ("offers", "switches"), by: [closing refuses while one is open]),
+)
+EOF
+assert_exit 1 "prose beside a list of names still counts" -- "$CHECK" "$SO4"
+assert_contains "duplicate prose" "report flags the prose the names stand beside"
+
 # --- Scenario (p): repeated TRIVIAL fragments -> exit 0 (no false positive) ---
 # Closing brackets, bare call heads, and short lone markers all legitimately
 # repeat; none may trip the duplicate check.

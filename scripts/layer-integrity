@@ -597,6 +597,12 @@ _TYPST_STATEMENTS = frozenset(
 )
 
 
+# The functions that declare a unit. A workflow and a bounded context are units:
+# each carries the same id and renders the same anchor, so a link to one
+# resolves the same way.
+_UNIT_CALLS = frozenset({"unit", "workflow", "bounded-context"})
+
+
 def _typst_raw_end(source: str, position: int) -> int:
     """Where the raw text opening at `position` — a run of backticks — ends."""
     run = len(source) - len(source[position:].lstrip("`")) - position
@@ -605,7 +611,7 @@ def _typst_raw_end(source: str, position: int) -> int:
 
 
 def _typst_unit_calls(source: str) -> list:
-    """Where each REAL `unit(` call opens: the position past its parenthesis.
+    """Where each REAL call in `_UNIT_CALLS` opens: the position past its parenthesis.
 
     The source is read in Typst's own modes, because only code calls a
     function. A layer file starts in markup, where `unit(` is prose: a call
@@ -640,7 +646,7 @@ def _typst_unit_calls(source: str) -> list:
             elif character == "." and ident_at(position + 1):
                 name = ident_at(position + 1)
                 position += 1 + len(name)
-                if name == "unit" and source.startswith("(", position):
+                if name in _UNIT_CALLS and source.startswith("(", position):
                     calls.append(position + 1)
             else:
                 stack.pop()
@@ -669,7 +675,7 @@ def _typst_unit_calls(source: str) -> list:
                     position += len(name)
                 elif name:
                     position += len(name)
-                    if name == "unit" and source.startswith("(", position):
+                    if name in _UNIT_CALLS and source.startswith("(", position):
                         calls.append(position + 1)
                     stack.append(("expression", ""))
                 elif source.startswith(("(", "{"), position):
@@ -706,7 +712,7 @@ def _typst_unit_calls(source: str) -> list:
                 position > 0 and re.match(r"[A-Za-z0-9_-]", source[position - 1])
             ):
                 position += len(name)
-                if name == "unit" and source.startswith("(", position):
+                if name in _UNIT_CALLS and source.startswith("(", position):
                     calls.append(position + 1)
             else:
                 position += 1
@@ -714,7 +720,7 @@ def _typst_unit_calls(source: str) -> list:
 
 
 def typst_unit_ids(source: str) -> list:
-    """The id of every `unit(` call in RAW Typst source.
+    """The id of every call in `_UNIT_CALLS` in RAW Typst source.
 
     Each call's argument list is walked once and its `id:` is taken only at the
     list's own level: directly after the opening parenthesis or after a comma
@@ -1493,6 +1499,16 @@ CITE_BLOCK_RE = re.compile(
 CALL_HEAD_RE = re.compile(r"#[a-z][a-z0-9-]*\s*\(")
 NAMED_ARG_RE = re.compile(r"\b[a-z][a-z0-9-]*\s*:\s*")
 SCAFFOLD_RE = re.compile(r"[\[\]()<>,]+")
+# A run holding nothing but quoted names: `("offers", "switches")`. Two workflows
+# that write the same data each list it, and a list of ids states no claim. ONLY
+# a run that is entirely names is exempt; one word of prose beside them and the
+# whole run counts as it is written. A name may join two, as `"number = switch"`
+# does, and a relation's cardinality is a value and not a word: two tables that
+# refer to a third in the same way repeat neither.
+_NAME = r"[a-z0-9]+(?:[-_][a-z0-9]+)*"
+_NAME_ITEM = rf'"{_NAME}(?: = {_NAME})?"'
+NAME_LIST_RE = re.compile(rf"{_NAME_ITEM}(?: {_NAME_ITEM})*")
+CARDINALITY_RE = re.compile(r'"(?:0\.\.)?[1n] : (?:0\.\.)?[1n]"')
 TITLE_ARG_RE = re.compile(r'^title\s*:\s*"(?:[^"\\]|\\.)*",?$')
 
 
@@ -1519,10 +1535,12 @@ def prose_of(line: str) -> str:
     t = CITE_BLOCK_RE.sub(" ", t)
     t = CITE_CALL_RE.sub(" ", t)
     t = CALL_HEAD_RE.sub(" ", t)
+    # Before the named arguments: `n :` inside a cardinality reads like one.
+    t = CARDINALITY_RE.sub(" ", t)
     t = NAMED_ARG_RE.sub(" ", t)
     t = SCAFFOLD_RE.sub(" ", t)
     t = re.sub(r"\s+", " ", t).strip()
-    if not WORD_RE.search(t):
+    if not WORD_RE.search(t) or NAME_LIST_RE.fullmatch(t):
         return ""
     # Too short to be a copy-pasted claim. The floor is the same one the line
     # form used: below it, a repeat is a coincidence of phrasing.

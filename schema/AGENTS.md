@@ -19,6 +19,8 @@ Invariants:
 - A unit's heading level is its depth. A unit past the sixth level fails the compile, as it fails the projection.
 - A unit field holds prose only, a code block included, and a unit's body holds no section or heading above the unit. Content the projection cannot express fails the compile.
 - A guideline never reaches the page and never blocks an ordinary render.
+- A workflow is a unit whose interface and side effects are derived from its commands, what it saves, and its effects. A rule naming an undeclared name, two rules nothing tells apart, and a state that is unreachable or a dead end fail the compile.
+- A bounded context checks each workflow's key against its root, and compares both ends of every message between its workflows and each stated cardinality with the keys it joins. A command nobody takes or nobody sends fails the compile.
 - Every declared block kind resolves to a callable function of the same name, and the gallery calls it.
 
 Side effects: None

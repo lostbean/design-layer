@@ -1203,4 +1203,88 @@ fi
 
 assert_failure 2 output-write-failure ./scripts/design-context "$LAYER" --output "$WORK/no-parent/output.md"
 
+# A workflow projects as its unit plus one model, and a rule keeps its guard,
+# its change, and its effects in Markdown, where no drawing carries them.
+workflow_docs="$WORK/workflow-docs"
+mkdir -p "$workflow_docs/design/.render"
+cp -R "$LAYER/.render/." "$workflow_docs/design/.render/"
+cp "$single_docs/COVERAGE.md" "$workflow_docs/COVERAGE.md"
+cat >"$workflow_docs/design/CONTEXT.typ" <<'EOF'
+#let terms = ()
+EOF
+cat >"$workflow_docs/design/design.typ" <<'EOF'
+#import ".render/designlib.typ": *
+#let title = [Workflows]
+#let body = [
+  #workflow(id: "switch", title: "Switch", overview: [Moves a household.],
+    key: (under: ("household", "switch")),
+    commands: ((id: "start", from: [a caller], answer: [the number]), (id: "answer", from: [billing])),
+    states: ("new", "asking", "done"), initial: "new", ends: ("done",),
+    rules: (
+      (from: "new", on: "start", to: "asking", react: ("question", "month-fixed")),
+      (from: ("new", "asking"), on: "answer", when: [the debt is clear], change: [it is settled], to: "done"),
+    ),
+    refusals: ((id: "not-now", when: [it is done]),), facts: ("offers",), saves: ("switches",),
+    effects: ((publish: "question", to: [billing]), (announce: "month-fixed", key: [household])),
+    invariants: (), verification: [A test.], paths: ())[Authored body.]
+  #workflow(id: "sale", title: "Sale", overview: [Sells.], key: (apart: "tariff"),
+    commands: ((id: "sell", from: [a caller]),), states: (), rules: ((on: "sell"),),
+    refusals: (), facts: (), saves: (), effects: (),
+    invariants: (), verification: [A test.], paths: ())
+]
+EOF
+./scripts/design-context "$workflow_docs/design" --unit switch >"$WORK/switch.md"
+./scripts/design-context "$workflow_docs/design" --unit sale >"$WORK/sale.md"
+for line in '- `start`, from a caller; answers the number' '- Saves `switches`' '- Publishes `question` to billing' \
+  '- Announces the event `month-fixed`, keyed by household' \
+  'Key: under household / switch (one instance per household and switch)' \
+  'Facts: offers' 'States: new, asking, done' 'Starts in: new' 'Ends in: done' \
+  'Rules in new:' '- start -> asking; asks for: question, month-fixed' \
+  'Rules in new or asking:' '- answer [the debt is clear] -> done; saves: it is settled' \
+  '- not-now: it is done' 'Authored body.'; do
+  if ! grep -qxF -- "$line" "$WORK/switch.md"; then
+    echo "design-context: workflow projection lacks: $line" >&2
+    cat "$WORK/switch.md" >&2
+    exit 1
+  fi
+done
+if ! grep -qxF -- '- sell' "$WORK/sale.md" || ! grep -qxF 'Refusals: none' "$WORK/sale.md" ||
+  grep -q '^States:' "$WORK/sale.md"; then
+  echo "design-context: a workflow without states projects wrongly" >&2
+  cat "$WORK/sale.md" >&2
+  exit 1
+fi
+
+# A bounded context projects its root, each workflow's key, and what holds a
+# shared rule.
+cat >"$workflow_docs/design/design.typ" <<'EOT'
+#import ".render/designlib.typ": *
+#let title = [Contexts]
+#let body = [
+  #bounded-context(id: "shop", title: "Shop", overview: [Sells.], root: "branch",
+    outside: ((id: "buyer", role: [Buys.]),),
+    data: ((id: "orders", key: ("branch", "order"), holds: [The order]),
+      (id: "lines", key: ("branch", "order", "line"), holds: [What is ordered],
+        refers: ((to: "orders", cardinality: "n : 1", on: ("branch", "order"), by: "foreign-key"),))),
+    shared-rules: ((rule: [An order has lines.], over: ("orders",), enforcement: "mechanism", by: [a check]),),
+    workflows: (workflow(id: "order", title: "Order", overview: [Takes an order.], key: (under: ("branch", "order")),
+      commands: ((id: "place", from: "buyer"),), states: (), rules: ((on: "place", react: ("placed",)),),
+      refusals: (), facts: (), saves: ("orders", "lines"), effects: ((announce: "placed", key: [branch]),),
+      invariants: (), verification: [A test.], paths: ()),),
+    verification: [A test.], paths: ())
+]
+EOT
+./scripts/design-context "$workflow_docs/design" --unit shop >"$WORK/shop.md"
+for line in '**Root.** branch' '- `order` takes `place`, from buyer' '- `order` announces `placed`, keyed by branch' \
+  '- An order has lines. Over orders, held by mechanism: a check' \
+  '| order | under branch / order | place from buyer | event placed |' \
+  '| orders | branch, order | The order | order | — |' \
+  '| lines | n to 1 | orders | branch, order | foreign key |'; do
+  if ! grep -qxF -- "$line" "$WORK/shop.md"; then
+    echo "design-context: bounded context projection lacks: $line" >&2
+    cat "$WORK/shop.md" >&2
+    exit 1
+  fi
+done
+
 echo "design-context: corpus order, maps, output, and estimate are deterministic"

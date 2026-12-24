@@ -147,6 +147,9 @@
           its commands, writes, and sends. A rule naming an undeclared name,
           two rules nothing tells apart, and a state that is unreachable or a
           dead end fail the compile.],
+        [A bounded context compares both ends of every message between its
+          workflows. A command nobody takes or nobody sends fails the
+          compile.],
         [Every declared block kind resolves to a callable function of the same
           name, and the gallery calls it.],
       ),

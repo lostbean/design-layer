@@ -43,7 +43,8 @@ def normalize(value, diagrams):
             value.get("body", value.get("children", value.get("child"))), diagrams
         )
     if function in LAYOUT_MARKERS or (
-        function == "metadata" and value.get("label") == "<design-guideline>"
+        function == "metadata"
+        and value.get("label") in ("<design-guideline>", "<design-workflow>")
     ):
         return MISSING
     if function == "sequence":

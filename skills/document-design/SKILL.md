@@ -64,6 +64,7 @@ Every other block is optional. Use one only when its rule holds:
 | behavior                 | A person or caller acts on the unit and the outcome depends on conditions  | Internal modules                 |
 | entity                   | The data's shape is a contract: persisted, or read by another unit         | Every table                      |
 | workflow                 | A part decides commands one at a time, and its rules are the design        | A pipeline or a function library |
+| bounded-context          | Several workflows share data, or send each other commands                  | Grouping source folders          |
 | state-machine            | Three or more states and an illegal transition would be a bug              | A status flag                    |
 | sequence                 | Three or more parties and the order or a failure between them is the point | A call chain inside one unit     |
 | diagram                  | Relationships a list cannot hold; one question per diagram                 | Restating the folder tree        |

@@ -57,6 +57,7 @@
 //   pseudocode.typ implementation-neutral procedures with structured control flow
 //   unit.typ       the design unit: one required contract at every depth
 //   workflow.typ   a unit whose commands, states, and rules are declared once
+//   bounded-context.typ  workflows, their data, and their neighbors, compared
 #import "schema.typ": *
 #import "semantic.typ": *
 #import "tokens.typ": *
@@ -77,3 +78,4 @@
 #import "pseudocode.typ": *
 #import "unit.typ": *
 #import "workflow.typ": *
+#import "bounded-context.typ": *

@@ -364,7 +364,8 @@ PY
       for mark in designlib "called directly" LICENSE "2.4M" "Pending updates" \
         "ADR-0065" "Ledger store" "rotated in place" "gallery-library" \
         "One function per block kind." "None" "gallery-tariff-switch" \
-        "the debt is small" "the first month is fixed"; do
+        "the debt is small" "debt-question" \
+        "gallery-lending" "Shared rule" "Refers to copies"; do
         case "$ngtext" in
         *"$mark"*) ;;
         *) ngmissing="$ngmissing [$mark]" ;;

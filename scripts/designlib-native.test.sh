@@ -1415,6 +1415,55 @@ assert_workflow_rejects stateless-initial "declares no states" \
   'states: (),' 'states: (), initial: "new",' "$STATELESS"
 assert_workflow_rejects no-rules "rules is empty" '((on: "sell", when: "new"),)' '()' "$STATELESS"
 
+# --- the bounded context: what holds BETWEEN workflows -----------------------
+BOUNDED='#bounded-context(id: "shop", title: "Shop", overview: [Sells.], root: [The branch.],
+  neighbors: ((id: "buyer", role: [Buys.], kind: "actor"), (id: "bank", role: [Pays.])),
+  data: ((id: "orders", key: [branch, order], holds: [The lines]), (id: "stock", key: [branch, item], holds: [A count], refers: ("orders",))),
+  shared-rules: ((rule: [Stock is never negative.], over: ("stock",), enforcement: "mechanism", by: [a check]),),
+  workflows: (
+    workflow(id: "order", title: "Order", overview: [Takes an order.], partition: [One per order.],
+      commands: ((id: "place", sender: ("buyer", "bank")), (id: "lapse", sender: "order")), states: (),
+      rules: ((on: "place", sends: ("lapse", "reserve", "charge")), (on: "lapse")), otherwise: [Refused.],
+      reads: (), writes: ("orders", "stock"),
+      sends: ((id: "lapse", to: "order"), (id: "reserve", to: "store"), (id: "charge", to: "bank")),
+      invariants: (), verification: [A test.], paths: ()),
+    workflow(id: "store", title: "Store", overview: [Keeps stock.], partition: [One per item.],
+      commands: ((id: "reserve", sender: "order"),), states: (), rules: ((on: "reserve"),), otherwise: [Refused.],
+      reads: ("orders",), writes: ("stock",), sends: (),
+      invariants: (), verification: [A test.], paths: ()),
+  ), verification: [A test.], paths: ())[Authored body.]'
+assert_workflow_draws bounded-valid "$BOUNDED #link(<unit-shop>)[Jump.] #link(<unit-store>)[Jump.]" \
+  "order takes place, from buyer, bank" "order sends charge to bank" "Stock is never negative." \
+  "Refers to orders" "order, store" "Authored body." "place" "One per item."
+# assert_bounded_rejects <name> <message> <old> <new>
+assert_bounded_rejects() { assert_workflow_rejects "bounded-$1" "$2" "$3" "$4" "$BOUNDED"; }
+assert_bounded_rejects no-root "is missing root" 'root: [The branch.],' ''
+assert_bounded_rejects no-shared-rules "is missing shared-rules" \
+  'shared-rules: ((rule: [Stock is never negative.], over: ("stock",), enforcement: "mechanism", by: [a check]),),' ''
+assert_bounded_rejects derived "unknown attribute interface" 'root: [' 'interface: (), root: ['
+assert_bounded_rejects untaken "takes no such command" \
+  'commands: ((id: "reserve", sender: "order"),), states: (), rules: ((on: "reserve"),)' \
+  'commands: ((id: "hold", sender: "bank"),), states: (), rules: ((on: "hold"),)'
+assert_bounded_rejects unnamed-sender "does not name it as a sender" \
+  '(id: "reserve", sender: "order")' '(id: "reserve", sender: "bank")'
+assert_bounded_rejects unsent "which does not send it" \
+  '(id: "place", sender: ("buyer", "bank"))' '(id: "place", sender: ("buyer", "bank", "store"))'
+assert_bounded_rejects unknown-party 'undeclared party \"bnak\"' '(id: "charge", to: "bank")' '(id: "charge", to: "bnak")'
+assert_bounded_rejects prose-party "is prose" '(id: "charge", to: "bank")' '(id: "charge", to: [the bank])'
+assert_bounded_rejects unused-neighbor 'declares neighbor \"post\"' 'neighbors: (' 'neighbors: ((id: "post", role: [Mails.]), '
+assert_bounded_rejects shared-name 'declares \"store\" twice' 'neighbors: (' 'neighbors: ((id: "store", role: [Mails.]), '
+assert_bounded_rejects unknown-kind "not-a-kind" 'kind: "actor"' 'kind: "not-a-kind"'
+assert_bounded_rejects unknown-read 'undeclared data \"order\"' 'reads: ("orders",)' 'reads: ("order",)'
+assert_bounded_rejects unknown-write 'undeclared data \"stocks\"' 'writes: ("stock",)' 'writes: ("stocks",)'
+assert_bounded_rejects unknown-refers 'undeclared data \"order\"' 'refers: ("orders",)' 'refers: ("order",)'
+assert_bounded_rejects unused-data "no workflow reads or writes it" 'data: (' 'data: ((id: "spare", key: [k], holds: [h]), '
+assert_bounded_rejects unknown-over 'undeclared data \"stok\"' 'over: ("stock",)' 'over: ("stok",)'
+assert_bounded_rejects enforcement "enforcement" 'enforcement: "mechanism"' 'enforcement: "hope"'
+assert_bounded_rejects not-a-workflow "is not one workflow" 'workflows: (' 'workflows: ([Prose.], '
+assert_bounded_rejects workflow-in-body "holds a workflow in its body" '[Authored body.]' "[$STATELESS]"
+assert_guideline bounded-shared-data "no rule covers it" "${BOUNDED/'over: ("stock",)'/'over: ("orders",)'}"
+assert_invariant md-table-widths "one width for each column" '#md-table(2, ([a], [b]), widths: (auto,))'
+
 assert_invariant code-block-language "language must be a non-empty string" \
   '#code-block("", "value")'
 

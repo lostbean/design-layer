@@ -26,54 +26,74 @@
 #import "machine.typ": state-machine
 #import "unit.typ": unit
 
-#let _wf-fail(id, msg) = _fail("workflow", repr(id) + " " + msg)
+#let _wf-fail(id, msg, kind: "workflow") = _fail(kind, repr(id) + " " + msg)
 
 #let _wf-name(value) = type(value) == str and value.trim() != ""
 #let _wf-text(value) = _wf-name(value) or (
   type(value) == content and value != []
 )
 
+// Who is at the other end of a message: the ids of the parties, or none when
+// the author wrote prose. A workflow alone accepts either; a bounded context
+// needs ids, because only an id can be compared with the other end.
+#let _wf-parties(value) = {
+  if type(value) == str { return (value,) }
+  if type(value) == array { return value }
+  none
+}
+#let _wf-party-text(value) = if type(value) == array { value.join(", ") } else { value }
+#let _wf-check-party(id, where, value) = {
+  let named = type(value) == array and value.len() > 0 and value.all(_wf-name)
+  if not named and not _wf-text(value) {
+    _wf-fail(id, where + " is empty — name who is at the other end, as text "
+      + "or as a list of ids")
+  }
+}
+
 // Every list is an array, because `("one")` is a string in parentheses and
 // would otherwise be walked character by character.
-#let _wf-list(id, field, value, empty: true) = {
+#let _wf-list(id, field, value, empty: true, kind: "workflow") = {
+  let fail = _wf-fail.with(kind: kind)
   if value == none {
-    _wf-fail(id, "is missing " + field + (if empty {
+    fail(id, "is missing " + field + (if empty {
       " — write an empty list `()` when the honest answer is none"
     } else { "" }))
   }
   if type(value) != array {
-    _wf-fail(id, field + " must be a list, got " + repr(value)
+    fail(id, field + " must be a list, got " + repr(value)
       + ". A one-item list needs its trailing comma")
   }
   if not empty and value.len() == 0 {
-    _wf-fail(id, field + " is empty — a workflow declares at least one")
+    fail(id, field + " is empty — at least one is declared")
   }
 }
 
-#let _wf-unique(id, field, names) = {
+#let _wf-unique(id, field, names, kind: "workflow") = {
+  let fail = _wf-fail.with(kind: kind)
   for (i, name) in names.enumerate() {
     if not _wf-name(name) {
-      _wf-fail(id, field + " holds " + repr(name) + ", which is not a name")
+      fail(id, field + " holds " + repr(name) + ", which is not a name")
     }
     if name in names.slice(0, i) {
-      _wf-fail(id, field + " declares " + repr(name) + " twice")
+      fail(id, field + " declares " + repr(name) + " twice")
     }
   }
 }
 
 // A record names exactly the keys it may carry, so a misspelled `when` is
 // refused rather than read as a rule that always applies.
-#let _wf-record(id, where, value, required, optional: ()) = {
+#let _wf-record(id, where, value, required, optional: (), kind: "workflow") = {
+  let fail = _wf-fail.with(kind: kind)
   if type(value) != dictionary {
-    _wf-fail(id, where + " must be a record with " + required.join(", ")
+    fail(id, where + " must be a record with " + required.join(", ")
       + ", got " + repr(value))
   }
   for key in required {
-    if key not in value { _wf-fail(id, where + " is missing " + key) }
+    if key not in value { fail(id, where + " is missing " + key) }
   }
   for (key, item) in value {
     if key not in required + optional {
-      _wf-fail(id, where + " has unknown key " + repr(key) + " — expected "
+      fail(id, where + " has unknown key " + repr(key) + " — expected "
         + (required + optional).join(", "))
     }
   }
@@ -213,7 +233,8 @@
     r.to,
     if r.sends.len() == 0 { [—] } else { r.sends.join(", ") },
   ))
-  md-table(head.len(), head + cells.flatten())
+  md-table(head.len(), head + cells.flatten(),
+    widths: row(auto, auto, 4fr, 3fr, auto, 3fr))
 }
 
 #let workflow(
@@ -251,12 +272,12 @@
   for (i, c) in commands.enumerate() {
     let where = "commands[" + str(i) + "]"
     _wf-record(id, where, c, ("id", "sender"))
-    if not _wf-text(c.sender) { _wf-fail(id, where + ".sender is empty") }
+    _wf-check-party(id, where + ".sender", c.sender)
   }
   for (i, s) in sends.enumerate() {
     let where = "sends[" + str(i) + "]"
     _wf-record(id, where, s, ("id", "to"))
-    if not _wf-text(s.to) { _wf-fail(id, where + ".to is empty") }
+    _wf-check-party(id, where + ".to", s.to)
   }
   let command-ids = commands.map(c => c.id)
   let send-ids = sends.map(s => s.id)
@@ -298,15 +319,23 @@
 
     *Otherwise.* #otherwise
   ]
-  unit(
+  // What a bounded context compares, as plain ids. It draws nothing, and both
+  // readers of the projection pass over it.
+  let mark = [#metadata((design-workflow: (
+    id: id, reads: reads, writes: writes,
+    commands: commands.map(c => (id: c.id, parties: _wf-parties(c.sender))),
+    sends: sends.map(s => (id: s.id, parties: _wf-parties(s.to))),
+  )))<design-workflow>]
+  mark + unit(
     id: id, title: title, overview: overview,
-    interface: commands.map(c => [#raw(c.id), from #c.sender]),
+    interface: commands.map(c => [#raw(c.id), from #_wf-party-text(c.sender)]),
     invariants: invariants,
     side-effects: (
       writes.map(w => [Writes #raw(w)])
-      + sends.map(s => [Sends #raw(s.id) to #s.to])
+      + sends.map(s => [Sends #raw(s.id) to #_wf-party-text(s.to)])
     ),
     verification: verification, paths: paths,
-    model + rest.pos().at(0, default: []),
+    // The break keeps an authored body from joining the model's last line.
+    model + for body in rest.pos() { parbreak() + body },
   )
 }

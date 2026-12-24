@@ -597,9 +597,10 @@ _TYPST_STATEMENTS = frozenset(
 )
 
 
-# The functions that declare a unit. A workflow is one: it carries the same id
-# and renders the same anchor, so a link to it resolves the same way.
-_UNIT_CALLS = frozenset({"unit", "workflow"})
+# The functions that declare a unit. A workflow and a bounded context are units:
+# each carries the same id and renders the same anchor, so a link to one
+# resolves the same way.
+_UNIT_CALLS = frozenset({"unit", "workflow", "bounded-context"})
 
 
 def _typst_raw_end(source: str, position: int) -> int:
@@ -1498,6 +1499,11 @@ CITE_BLOCK_RE = re.compile(
 CALL_HEAD_RE = re.compile(r"#[a-z][a-z0-9-]*\s*\(")
 NAMED_ARG_RE = re.compile(r"\b[a-z][a-z0-9-]*\s*:\s*")
 SCAFFOLD_RE = re.compile(r"[\[\]()<>,]+")
+# A run holding nothing but quoted names: `("offers", "switches")`. Two workflows
+# that write the same data each list it, and a list of ids states no claim. ONLY
+# a run that is entirely names is exempt; one word of prose beside them and the
+# whole run counts as it is written.
+NAME_LIST_RE = re.compile(r'"[a-z0-9]+(?:-[a-z0-9]+)*"(?: "[a-z0-9]+(?:-[a-z0-9]+)*")*')
 TITLE_ARG_RE = re.compile(r'^title\s*:\s*"(?:[^"\\]|\\.)*",?$')
 
 
@@ -1527,7 +1533,7 @@ def prose_of(line: str) -> str:
     t = NAMED_ARG_RE.sub(" ", t)
     t = SCAFFOLD_RE.sub(" ", t)
     t = re.sub(r"\s+", " ", t).strip()
-    if not WORD_RE.search(t):
+    if not WORD_RE.search(t) or NAME_LIST_RE.fullmatch(t):
         return ""
     # Too short to be a copy-pasted claim. The floor is the same one the line
     # form used: below it, a repeat is a coincidence of phrasing.

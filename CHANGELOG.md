@@ -10,6 +10,15 @@
   apart, and an unreachable or dead-end state fail the render. A workflow with
   no lifecycle declares `states: ()`. Its anchor, folder contract, and `--unit`
   selector are the unit's. Existing layers are unaffected.
+- Added the `#bounded-context` block: a unit that groups workflows sharing data.
+  It declares the root partition, neighbors, data, and shared rules, and
+  compares both ends of every message between its workflows. A command nobody
+  takes, a command nobody sends, and an undeclared party or data name fail the
+  render. The message diagram and the table of writers and readers are derived.
+- `layer-integrity` no longer reports a repeated list of quoted names, such as
+  `("offers", "switches")`, as duplicate prose. A list beside prose still
+  counts.
+- `md-table` accepts `widths:` to size columns explicitly.
 
 - The checks no longer take the repository from an inherited git
   environment. A commit hook exports `GIT_DIR` and `GIT_INDEX_FILE` without

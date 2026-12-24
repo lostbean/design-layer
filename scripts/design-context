@@ -33,6 +33,10 @@ SELECTOR_MODES = frozenset({"section", "unit", "path"})
 # A guideline note is a diagnostic the compile records for `lint`; it is never
 # document content, and `render` and `check` accept a layer that carries one.
 GUIDELINE_LABEL = "<design-guideline>"
+# The ids a workflow leaves for the bounded context that compares it. The
+# comparison happens in the library; the unit beside the mark carries the text.
+WORKFLOW_LABEL = "<design-workflow>"
+SILENT_LABELS = frozenset({GUIDELINE_LABEL, WORKFLOW_LABEL})
 MANIFEST_FORMAT = "design-context-manifest/v1"
 
 # Layout-only wrappers. They place, rotate, or paginate content without adding
@@ -546,7 +550,7 @@ def content_text(
             raise ProjectionError(f"reference target is invalid at {path}")
         label = target[1:-1]
         return f"[{label}](#{label})"
-    if function == "metadata" and value.get("label") == GUIDELINE_LABEL:
+    if function == "metadata" and value.get("label") in SILENT_LABELS:
         return ""
     if function == "metadata" and value.get("label") == LABEL:
         return semantic_markdown(
@@ -1119,7 +1123,7 @@ def projection_visual(
     if not isinstance(value, dict):
         raise ProjectionError(f"section visual is not representable at {path}")
     function = value.get("func")
-    if function == "metadata" and value.get("label") == GUIDELINE_LABEL:
+    if function == "metadata" and value.get("label") in SILENT_LABELS:
         return ""
     if function == "metadata" and value.get("label") == LABEL:
         semantic_value = value.get("value")
@@ -1176,7 +1180,7 @@ def projection_notes(
     if not isinstance(value, dict):
         raise ProjectionError(f"section notes are not representable at {path}")
     function = value.get("func")
-    if function == "metadata" and value.get("label") == GUIDELINE_LABEL:
+    if function == "metadata" and value.get("label") in SILENT_LABELS:
         return ""
     if function == "metadata" and value.get("label") == LABEL:
         semantic_value = value.get("value")

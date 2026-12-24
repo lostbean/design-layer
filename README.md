@@ -349,6 +349,32 @@ an unreachable or dead-end state each fail the render. The checks cover the
 declaration, not the code behind it. A workflow that keeps no lifecycle declares
 `states: ()`.
 
+### Bounded contexts
+
+A `bounded-context` groups the workflows that share data. It takes the root
+partition, the neighbors, the data, the rules every writer keeps, and the
+workflows themselves:
+
+```typst
+#bounded-context(
+  id: "lending",
+  title: "Lending",
+  overview: [Decides who has which copy of a book.],
+  root: [The branch of the library.],
+  neighbors: ((id: "reader", role: [Borrows and returns.], kind: "actor"),),
+  data: ((id: "loans", key: [branch, copy], holds: [The reader]),),
+  shared-rules: (),
+  workflows: (loan,),
+  verification: [`make test-lending`],
+  paths: ("src/lending",),
+)
+```
+
+Inside it, `sender:` and `to:` name a workflow or a neighbor by id, so both ends
+of a message are compared: sending a command nobody takes, or expecting one
+nobody sends, fails the render. The message diagram and the table of who writes
+and reads each data name are derived.
+
 ### Diagram node tints
 
 `#diagram` and `#diagram-native` accept an optional `tint:` on each node. The

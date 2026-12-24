@@ -829,6 +829,30 @@ assert_exit 0 "a repeated call line is not duplicate prose" -- "$CHECK" "$SO2"
 assert_contains "layer-integrity OK" "repeated-call run stays clean"
 assert_not_contains "duplicate prose" "no duplicate reported for a repeated call line"
 
+# --- Scenario (o3): a repeated LIST OF NAMES states nothing -> exit 0 ---------
+# Workflows that share data each list it. The exemption covers a run that is
+# entirely quoted names and nothing wider: the same list beside prose counts.
+SO3="$TMP/o3"
+build_single "$SO3"
+cat >>"$SO3/docs/design/design.typ" <<'EOF'
+#let one = (
+  reads: ("offers", "switches", "periods", "uses"),
+  writes: ("offers", "switches", "periods", "uses"),
+)
+EOF
+assert_exit 0 "a repeated list of names is not duplicate prose" -- "$CHECK" "$SO3"
+assert_not_contains "duplicate prose" "no duplicate reported for a repeated name list"
+SO4="$TMP/o4"
+build_single "$SO4"
+cat >>"$SO4/docs/design/design.typ" <<'EOF'
+#let one = (
+  (over: ("offers", "switches"), by: [closing refuses while one is open]),
+  (over: ("offers", "switches"), by: [closing refuses while one is open]),
+)
+EOF
+assert_exit 1 "prose beside a list of names still counts" -- "$CHECK" "$SO4"
+assert_contains "duplicate prose" "report flags the prose the names stand beside"
+
 # --- Scenario (p): repeated TRIVIAL fragments -> exit 0 (no false positive) ---
 # Closing brackets, bare call heads, and short lone markers all legitimately
 # repeat; none may trip the duplicate check.

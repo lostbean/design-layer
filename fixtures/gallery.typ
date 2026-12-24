@@ -320,6 +320,77 @@
       verification: [The rules are tested without a database.],
       paths: (),
     )
+
+    #bounded-context(
+      id: "gallery-lending",
+      title: "Lending",
+      overview: [Decides who has which copy of a book.],
+      root: [The branch of the library.],
+      neighbors: (
+        (id: "reader", role: [Borrows and returns copies.], kind: "actor"),
+        (id: "post", role: [Delivers reminders.]),
+      ),
+      data: (
+        (id: "copies", key: [branch, copy], holds: [Whether it can be lent]),
+        (id: "loans", key: [branch, copy], holds: [The reader and the due day],
+          refers: ("copies",)),
+      ),
+      shared-rules: (
+        (rule: [A withdrawn copy is not on loan.], over: ("copies", "loans"),
+          enforcement: "mechanism", by: [a foreign key]),
+      ),
+      workflows: (
+        workflow(
+          id: "gallery-loan",
+          title: "Loan",
+          overview: [Lends one copy and takes it back.],
+          partition: [One per copy.],
+          commands: (
+            (id: "borrow", sender: "reader"),
+            (id: "return", sender: "reader"),
+            (id: "due", sender: "gallery-loan"),
+          ),
+          states: ("available", "lent"),
+          initial: "available",
+          rules: (
+            (from: "available", on: "borrow", when: [the copy can be lent],
+              to: "lent", sends: ("due",)),
+            (from: "lent", on: "due", change: [one more reminder], to: "lent",
+              sends: ("due", "reminder")),
+            (from: "lent", on: "return", to: "available", sends: ("inspect",)),
+          ),
+          otherwise: [The command is refused.],
+          reads: ("copies", "loans"),
+          writes: ("loans",),
+          sends: (
+            (id: "due", to: "gallery-loan"),
+            (id: "reminder", to: "post"),
+            (id: "inspect", to: "gallery-copy"),
+          ),
+          invariants: (),
+          verification: [The rules are tested without a database.],
+          paths: (),
+        ),
+        workflow(
+          id: "gallery-copy",
+          title: "Copy",
+          overview: [Decides whether a returned copy can be lent again.],
+          partition: [One per copy.],
+          commands: ((id: "inspect", sender: "gallery-loan"),),
+          states: (),
+          rules: ((on: "inspect", change: [the condition of the copy]),),
+          otherwise: [The command is refused.],
+          reads: ("copies",),
+          writes: ("copies",),
+          sends: (),
+          invariants: (),
+          verification: [The rules are tested without a database.],
+          paths: (),
+        ),
+      ),
+      verification: [The gallery renders.],
+      paths: (),
+    )
   ],
 )
 

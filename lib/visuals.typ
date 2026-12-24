@@ -134,10 +134,7 @@
       ]))))
   v(0.45em)
 }
-// `widths` overrides the proportional measure. A column of names is sized to
-// its content with `auto`: a proportion of the page can fall below one unbroken
-// word, and the word is then drawn over its neighbor.
-#let md-table(ncol, cells, widths: none) = {
+#let md-table(ncol, cells) = {
   if type(ncol) != int or ncol < 1 {
     panic("md-table: column count must be a positive integer")
   }
@@ -160,14 +157,11 @@
     #cell
   ])
   let body = cells.slice(ncol)
-  if widths != none and (type(widths) != array or widths.len() != ncol) {
-    panic("md-table: widths must name one width for each column")
-  }
-  let columns = if widths != none { widths } else { range(ncol).map(column => {
+  let columns = range(ncol).map(column => {
     let lengths = range(column, cells.len(), step: ncol).map(index => repr(cells.at(index)).len())
     let longest = lengths.fold(0, (current, length) => calc.max(current, length))
     calc.min(48, calc.max(8, longest)) * 1fr
-  }) }
+  })
   block(width: 100%)[
     #set par(justify: false)
     #table(

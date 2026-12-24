@@ -836,8 +836,8 @@ SO3="$TMP/o3"
 build_single "$SO3"
 cat >>"$SO3/docs/design/design.typ" <<'EOF'
 #let one = (
-  reads: ("offers", "switches", "periods", "uses"),
-  writes: ("offers", "switches", "periods", "uses"),
+  facts: ("offers", "switches", "periods", "uses"),
+  saves: ("offers", "switches", "periods", "uses"),
 )
 EOF
 assert_exit 0 "a repeated list of names is not duplicate prose" -- "$CHECK" "$SO3"

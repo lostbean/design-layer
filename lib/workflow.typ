@@ -1,30 +1,36 @@
 // ---- the workflow: a unit whose behavior is declared as rules -------------
 //
-// A workflow decides one command at a time. Its author states the commands,
-// the states, and the rules between them ONCE, as data, and everything a
-// reader sees is derived from that: the unit's interface, its side effects,
-// the drawn state machine, and the rule table. A hand-kept table beside a
-// hand-kept machine is two statements of one fact, and they drift.
+// A workflow takes one command at a time. It loads its state and the facts it
+// needs, decides, saves the change, and asks for what has to happen next. Its
+// author states the commands, the states, the rules, and the effects ONCE, as
+// data, and everything a reader sees is derived from that: the unit's
+// interface, its side effects, the drawn states, and the rules under each
+// state. A hand-kept table beside a hand-kept drawing is two statements of one
+// fact, and they drift.
+//
+// EVERY WORKFLOW HAS A KEY, and the key says how its instances stand to the
+// root of the context: `at` the root, one instance for each; `under` it, one
+// for each part of a root; or `apart` from any root, with an identity of its
+// own. The key is data, so a bounded context can compare it with its root.
 //
 // IT IS A UNIT, not a block beside one. `workflow` checks its own data and
-// then calls `unit`, so its anchor, its folder contract, its nesting rules,
-// and the `--unit` selector are the unit's. What this file adds to the unit's
-// body is one model: the partition, the reads, the machine, and the rules.
+// then calls the unit, so its anchor, its folder contract, its nesting rules,
+// and the `--unit` selector are the unit's. It draws that contract as a sheet
+// (`sheet.typ`) rather than as the card.
 //
-// A WORKFLOW MAY HAVE NO STATES. Many decide a command from what they read
+// A WORKFLOW MAY HAVE NO STATES. Many decide a command from what they load
 // and keep no lifecycle. Then `states` is an empty list, a rule names no
-// `from` and no `to`, and no machine is drawn.
+// `from` and no `to`, and nothing is drawn.
 //
 // GUARDS STAY OFF THE DRAWING. A guard is a phrase, and phrases on arcs force
-// the solver to shrink the whole machine until nothing on it can be read. The
-// drawing names commands; the table beside it carries each guard.
+// the solver to shrink the whole drawing until nothing on it can be read. The
+// drawing names commands; the rules below it carry each guard.
 #import "schema.typ": *
 #import "tokens.typ": *
 #import "rules.typ": *
 #import "semantic.typ": *
-#import "visuals.typ": md-table
-#import "machine.typ": state-machine
-#import "unit.typ": unit
+#import "sheet.typ": *
+#import "unit.typ": _unit-value, _unit-with
 
 #let _wf-fail(id, msg, kind: "workflow") = _fail(kind, repr(id) + " " + msg)
 
@@ -106,15 +112,15 @@
   }
 }
 
-// One shape for every rule, whatever the author left out: `from` and `sends`
+// One shape for every rule, whatever the author left out: `from` and `react`
 // are lists, and an absent key is none.
-#let _wf-rules(id, rules, commands, states, ends, sends) = {
+#let _wf-rules(id, rules, commands, states, ends, effects) = {
   let stateful = states.len() > 0
   rules.enumerate().map(((i, rule)) => {
     let where = "rules[" + str(i) + "]"
     _wf-record(id, where, rule,
       if stateful { ("from", "on", "to") } else { ("on",) },
-      optional: ("when", "change", "sends"))
+      optional: ("when", "change", "react"))
     let from = rule.at("from", default: ())
     if type(from) != array { from = (from,) }
     if stateful and from.len() == 0 {
@@ -136,14 +142,14 @@
           + "key out when there is nothing to state")
       }
     }
-    let sent = rule.at("sends", default: ())
-    _wf-list(id, where + ".sends", sent)
-    _wf-unique(id, where + ".sends", sent)
-    for name in sent { _wf-declared(id, where, "send", name, sends) }
+    let asked = rule.at("react", default: ())
+    _wf-list(id, where + ".react", asked)
+    _wf-unique(id, where + ".react", asked)
+    for name in asked { _wf-declared(id, where, "effect", name, effects) }
     (
       from: from, on: rule.on, when: rule.at("when", default: none),
       change: rule.at("change", default: none),
-      to: rule.at("to", default: none), sends: sent,
+      to: rule.at("to", default: none), react: asked,
     )
   })
 }
@@ -203,6 +209,7 @@
   let arcs = (:)
   for rule in rules {
     for state in rule.from {
+      if state == rule.to { continue }
       let key = repr((state, rule.to))
       let arc = arcs.at(key, default: (state, rule.to, ()))
       if rule.on not in arc.at(2) { arc.at(2).push(rule.on) }
@@ -212,37 +219,211 @@
   arcs.values().map(((from, to, on)) => (from, to, on.join("\n")))
 }
 
-#let _wf-names(names) = names.map(n => raw(n)).join(", ", default: [none])
+// ---- the key ------------------------------------------------------------
 
-#let _wf-table(states, rules) = {
-  // A column no rule fills is left out, so an empty one never suggests that
-  // something was forgotten.
-  let guarded = rules.any(r => r.when != none)
-  let changing = rules.any(r => r.change != none)
-  let sending = rules.any(r => r.sends.len() > 0)
-  let row(from, on, when, change, to, sends) = (
-    if states.len() > 0 { (from,) } + (on,)
-    + if guarded { (when,) } + if changing { (change,) }
-    + if states.len() > 0 { (to,) } + if sending { (sends,) }
+#let _WF-KEYS = ("at", "under", "apart")
+
+// (kind, parts): `parts` is the root, the root and each part under it, or the
+// workflow's own identity.
+#let _wf-key(id, key) = {
+  let expected = ("write (at: \"root\"), (under: (\"root\", \"part\")), or "
+    + "(apart: \"identity\")")
+  if key == none {
+    _wf-fail(id, "is missing key — " + expected)
+  }
+  if type(key) != dictionary or key.len() != 1 or key.keys().first() not in _WF-KEYS {
+    _wf-fail(id, "has key " + repr(key) + " — " + expected)
+  }
+  let (kind, value) = key.pairs().first()
+  if kind == "under" {
+    if type(value) != array or value.len() < 2 {
+      _wf-fail(id, "is keyed under a root, so its key names the root and at "
+        + "least one part — " + expected)
+    }
+    _wf-unique(id, "key", value)
+    return (kind: kind, parts: value)
+  }
+  if not _wf-name(value) {
+    _wf-fail(id, "has key " + repr(key) + " — " + expected)
+  }
+  (kind: kind, parts: (value,))
+}
+
+#let _wf-key-means(key) = (
+  "one instance per " + key.parts.join(" and ")
+    + if key.kind == "apart" { ", no root" } else { "" }
+)
+#let _wf-key-shown(key) = [#key.kind #strong(key.parts.join(" / "))]
+
+// ---- the effects --------------------------------------------------------
+
+// What a workflow may ask for once a change is saved, by the word that asks:
+//   send      a command, to a workflow of the same context
+//   arm       a deadline, which sends the workflow one of its own commands
+//   publish   a message, to an outlet outside the context
+//   announce  an event, to whoever listens
+#let _WF-EFFECTS = (
+  send: ("to",), arm: ("command", "due"), publish: ("to",), announce: ("key",),
+)
+
+#let _wf-effect(id, where, value) = {
+  let kinds = if type(value) == dictionary {
+    value.keys().filter(k => k in _WF-EFFECTS)
+  } else { () }
+  if kinds.len() != 1 {
+    _wf-fail(id, where + " must be one of (send, to), (arm, command, due), "
+      + "(publish, to), or (announce, key), got " + repr(value))
+  }
+  let kind = kinds.first()
+  _wf-record(id, where, value, (kind,) + _WF-EFFECTS.at(kind))
+  for field in ("due", "key") {
+    if field in value and not _wf-text(value.at(field)) {
+      _wf-fail(id, where + "." + field + " is empty")
+    }
+  }
+  if "to" in value { _wf-check-party(id, where + ".to", value.to) }
+  (
+    kind: kind, id: value.at(kind), to: value.at("to", default: none),
+    command: value.at("command", default: none),
+    note: value.at("due", default: value.at("key", default: none)),
   )
-  let head = row([From], [Command], [When], [Change], [To], [Sends])
-  let cells = rules.map(r => row(
-    r.from.join(", "), r.on,
-    if r.when == none { [always] } else { [#r.when] },
-    if r.change == none { [—] } else { [#r.change] },
-    r.to,
-    if r.sends.len() == 0 { [—] } else { r.sends.join(", ") },
-  ))
-  md-table(head.len(), head + cells.flatten(),
-    widths: row(auto, auto, 4fr, 3fr, auto, 3fr))
+}
+
+#let _wf-effect-text(e) = {
+  let name = raw(e.id)
+  if e.kind == "send" [Sends #name to #_wf-party-text(e.to)]
+  else if e.kind == "arm" [Arms the deadline #name, which sends #raw(e.command): #e.note]
+  else if e.kind == "publish" [Publishes #name to #_wf-party-text(e.to)]
+  else [Announces the event #name, keyed by #e.note]
+}
+
+// What stands beside an effect that leaves, on a sheet.
+#let _wf-effect-note(e) = {
+  if e.kind == "announce" [by #e.note]
+  else [to #_wf-party-text(e.to)]
+}
+
+// ---- the page -----------------------------------------------------------
+
+// Rules that start in the same states, under those states. Within a band the
+// rules of one command stand together and name it once.
+#let _wf-rule-groups(rules) = {
+  let groups = (:)
+  for rule in rules {
+    let key = repr(rule.from)
+    let group = groups.at(key, default: (from: rule.from, rules: ()))
+    group.rules.push(rule)
+    groups.insert(key, group)
+  }
+  groups.values().map(group => {
+    let commands = group.rules.map(r => r.on).dedup()
+    (from: group.from, rules: commands.map(c => (
+      group.rules.filter(r => r.on == c)
+    )).join())
+  })
+}
+
+#let _wf-rules-drawn(states, rules) = {
+  set par(justify: false)
+  set text(size: RENDERER-BODY)
+  let stateful = states.len() > 0
+  let asking = rules.any(r => r.react.len() > 0)
+  let row(command, body, to, react) = (
+    (command, body) + if stateful { (to,) } + if asking { (react,) }
+  )
+  let columns = row(3.2cm, 1fr, 2.8cm, 3.1cm)
+  let table(cells) = grid(columns: columns, ..cells)
+  block(below: 0.7pt, sticky: true, table(row(
+    [Command], [When, and what changes], [Next state], [Asks for],
+  ).map(h => grid.cell(
+    inset: (y: 4.5pt), stroke: (bottom: 0.7pt + MUTED), _sheet-label(h),
+  ))))
+  for group in _wf-rule-groups(rules) {
+    if stateful {
+      block(
+        width: 100%, above: 0pt, below: 0pt, sticky: true,
+        fill: _STATE.lighten(94%), inset: (x: 5pt, y: 5.5pt),
+        [In #group.from.map(_sheet-state).join([ or ])],
+      )
+    }
+    let last = none
+    let cells = ()
+    for r in group.rules {
+      let first = r.on != last
+      last = r.on
+      cells += row(
+        if first { _sheet-id(r.on) },
+        {
+          if r.when == none { _sheet-quiet[always] } else { r.when }
+          if r.change != none [ \ #_sheet-quiet[saves] #r.change]
+        },
+        if stateful {
+          if r.from == (r.to,) { _sheet-quiet[stays] } else { _sheet-state(r.to) }
+        },
+        if r.react.len() > 0 { _sheet-ids(r.react) },
+      ).map(cell => grid.cell(
+        inset: (y: 4.5pt, right: _GAP), breakable: false,
+        stroke: (top: if first { 0.35pt + HAIRLINE } else { none }), cell,
+      ))
+    }
+    block(above: 0pt, below: 0pt, table(cells))
+  }
+  line(length: 100%, stroke: 0.35pt + HAIRLINE)
+}
+
+#let _wf-sheet(id, key, overview, commands, states, initial, ends, rules,
+  refusals, facts, saves, effects, invariants, verification, flow) = paths => {
+  let timed = effects.filter(e => e.kind == "arm")
+  let kept(label, body) = (_sheet-label(label), body)
+  _sheet-masthead("workflow",
+    [#_wf-key-shown(key) #_sheet-quiet[· #_wf-key-means(key)]], id, overview)
+  _sheet-crossing(([Commands], [Loads and saves], [Asks for]), ((
+    _sheet-in(commands.filter(c => (
+      timed.all(e => e.command != c.id) or _wf-parties(c.from) != (id,)
+    )).map(c => (c.id, {
+      [from #_wf-party-text(c.from)]
+      if "answer" in c [ \ answers #c.answer]
+    }))),
+    grid(
+      columns: (auto, 1fr), column-gutter: 9pt, row-gutter: 6pt,
+      ..kept([State], if saves.len() == 0 { _sheet-quiet[none] } else { _sheet-ids(saves) }),
+      ..kept([Facts], if facts.len() == 0 { _sheet-quiet[none] } else { _sheet-ids(facts) }),
+      ..timed.map(e => kept([Deadline],
+        [#e.id #_sheet-quiet[sends] #_sheet-id(e.command) \ #_sheet-quiet(e.note)],
+      )).join(),
+    ),
+    // What stays in the context and what leaves it are told apart by the word.
+    if effects.all(e => e.kind == "arm") {
+      pad(left: 17pt, _sheet-quiet[nothing])
+    } else { _sheet-out((
+      ("send", [Sends]), ("publish", [Publishes, outside]), ("announce", [Announces]),
+    ).map(((kind, label)) => {
+      let of-kind = effects.filter(e => e.kind == kind)
+      if of-kind.len() == 0 { () } else {
+        (label,) + of-kind.map(e => (e.id, _wf-effect-note(e)))
+      }
+    }).join()) },
+  ),))
+  if states.len() > 0 {
+    _sheet-part([States], _sheet-states(states, initial, ends, _wf-arcs(rules), flow))
+  }
+  _sheet-part([Rules], _wf-rules-drawn(states, rules))
+  _sheet-part([Refusals], if refusals.len() == 0 {
+    _sheet-quiet[None: every command is accepted.]
+  } else {
+    block(below: 4pt, sticky: true, text(size: RENDERER-BODY,
+      _sheet-quiet[A command that no rule takes changes nothing and is refused.]))
+    _sheet-table((3.2cm, 1fr), (), refusals.map(r => (_sheet-id(r.id), r.when)))
+  })
+  _sheet-closing(invariants, verification, paths)
 }
 
 #let workflow(
-  id: none, title: none, overview: none, partition: none,
+  id: none, title: none, overview: none, key: none,
   commands: none, states: none, initial: none, ends: (), rules: none,
-  otherwise: none, reads: none, writes: none, sends: none,
+  refusals: none, facts: none, saves: none, effects: none,
   invariants: none, verification: none, paths: none,
-  flow: "left-to-right", ..rest,
+  flow: auto, ..rest,
 ) = {
   if not _wf-name(id) {
     _fail("workflow", "is missing id — a workflow is a unit, and its anchor "
@@ -250,92 +431,121 @@
   }
   for (name, _) in rest.named() {
     _wf-fail(id, "has unknown attribute " + name + "= — a workflow derives "
-      + "interface and side-effects from commands, writes, and sends")
+      + "interface and side-effects from commands, saves, and effects")
   }
   if rest.pos().len() > 1 {
     _wf-fail(id, "takes one optional body")
   }
-  if not _wf-text(partition) {
-    _wf-fail(id, "is missing partition — state what one instance is keyed by")
+  if flow not in (auto, "left-to-right", "top-to-bottom") {
+    _wf-fail(id, "has flow " + repr(flow)
+      + " — expected auto, \"left-to-right\", or \"top-to-bottom\"")
   }
-  if not _wf-text(otherwise) {
-    _wf-fail(id, "is missing otherwise — state what happens to a command that "
-      + "no rule takes")
-  }
+  let key = _wf-key(id, key)
   _wf-list(id, "commands", commands, empty: false)
   _wf-list(id, "states", states)
   _wf-list(id, "ends", ends)
   _wf-list(id, "rules", rules, empty: false)
-  _wf-list(id, "reads", reads)
-  _wf-list(id, "writes", writes)
-  _wf-list(id, "sends", sends)
+  _wf-list(id, "refusals", refusals)
+  _wf-list(id, "facts", facts)
+  _wf-list(id, "saves", saves)
+  _wf-list(id, "effects", effects)
   for (i, c) in commands.enumerate() {
     let where = "commands[" + str(i) + "]"
-    _wf-record(id, where, c, ("id", "sender"))
-    _wf-check-party(id, where + ".sender", c.sender)
+    _wf-record(id, where, c, ("id", "from"), optional: ("answer",))
+    _wf-check-party(id, where + ".from", c.from)
+    if "answer" in c and not _wf-text(c.answer) {
+      _wf-fail(id, where + ".answer is empty — leave the key out when the "
+        + "command is only accepted")
+    }
   }
-  for (i, s) in sends.enumerate() {
-    let where = "sends[" + str(i) + "]"
-    _wf-record(id, where, s, ("id", "to"))
-    _wf-check-party(id, where + ".to", s.to)
+  for (i, r) in refusals.enumerate() {
+    let where = "refusals[" + str(i) + "]"
+    _wf-record(id, where, r, ("id", "when"))
+    if not _wf-text(r.when) { _wf-fail(id, where + ".when is empty") }
   }
+  let effects = effects.enumerate().map(((i, e)) => (
+    _wf-effect(id, "effects[" + str(i) + "]", e)
+  ))
   let command-ids = commands.map(c => c.id)
-  let send-ids = sends.map(s => s.id)
+  let effect-ids = effects.map(e => e.id)
   _wf-unique(id, "commands", command-ids)
   _wf-unique(id, "states", states)
   _wf-unique(id, "ends", ends)
-  _wf-unique(id, "reads", reads)
-  _wf-unique(id, "writes", writes)
-  _wf-unique(id, "sends", send-ids)
-  let rules = _wf-rules(id, rules, command-ids, states, ends, send-ids)
+  _wf-unique(id, "refusals", refusals.map(r => r.id))
+  _wf-unique(id, "facts", facts)
+  _wf-unique(id, "saves", saves)
+  _wf-unique(id, "effects", effect-ids)
+  // A fact is what a workflow may only read. One it also saves is its state.
+  for name in facts {
+    if name in saves {
+      _wf-fail(id, "names " + repr(name) + " in facts and in saves — a fact "
+        + "is only loaded, and what a workflow saves is its own state")
+    }
+  }
+  for e in effects.filter(e => e.kind == "arm") {
+    _wf-declared(id, "deadline " + repr(e.id), "command", e.command, command-ids)
+    let from = _wf-parties(commands.find(c => c.id == e.command).from)
+    if from == none or id not in from {
+      _wf-fail(id, "arms deadline " + repr(e.id) + ", and command "
+        + repr(e.command) + " does not name " + repr(id) + " in from")
+    }
+  }
+  let rules = _wf-rules(id, rules, command-ids, states, ends, effect-ids)
   for name in command-ids {
     if rules.all(r => r.on != name) {
       _wf-fail(id, "has no rule for command " + repr(name))
     }
   }
-  for name in send-ids {
-    if rules.all(r => name not in r.sends) {
-      _wf-fail(id, "declares send " + repr(name) + ", and no rule sends it")
+  for name in effect-ids {
+    if rules.all(r => name not in r.react) {
+      _wf-fail(id, "declares effect " + repr(name) + ", and no rule asks for it")
     }
   }
   _wf-unambiguous(id, rules)
   _wf-check-machine(id, states, initial, ends, rules)
+  // No refusals is a claim: every command has a rule in every state.
+  if refusals.len() == 0 {
+    for state in states {
+      for name in command-ids {
+        if rules.all(r => r.on != name or state not in r.from) {
+          _wf-fail(id, "declares no refusals, and no rule takes command "
+            + repr(name) + " in state " + repr(state))
+        }
+      }
+    }
+  }
 
+  // What a bounded context compares, and what it draws of each workflow. It
+  // draws nothing itself, and both readers of the projection pass over it.
+  let mark = [#metadata((design-workflow: (
+    id: id, title: title, overview: overview, key: key,
+    facts: facts, saves: saves,
+    commands: commands.map(c => (id: c.id, parties: _wf-parties(c.from))),
+    effects: effects.map(e => e + (
+      parties: if e.kind == "arm" { (id,) } else if e.to == none { () } else {
+        _wf-parties(e.to)
+      },
+    )),
+  )))<design-workflow>]
   let model = if context-projection {
     semantic("workflow", fields: (
-      partition: partition, reads: reads, states: states, initial: initial,
-      ends: ends, rules: rules, otherwise: otherwise,
+      key: [#key.kind #key.parts.join(" / ") (#_wf-key-means(key))],
+      facts: facts, states: states, initial: initial, ends: ends,
+      rules: rules, refusals: refusals,
     ))
-  } else [
-    *Partition.* #partition
-
-    *Reads.* #_wf-names(reads)
-
-    #if states.len() > 0 {
-      state-machine(title: title, flow: flow, states: states,
-        initial: initial, accepting: ends, transitions: _wf-arcs(rules))
-    }
-    #_wf-table(states, rules)
-
-    *Otherwise.* #otherwise
-  ]
-  // What a bounded context compares, as plain ids. It draws nothing, and both
-  // readers of the projection pass over it.
-  let mark = [#metadata((design-workflow: (
-    id: id, reads: reads, writes: writes,
-    commands: commands.map(c => (id: c.id, parties: _wf-parties(c.sender))),
-    sends: sends.map(s => (id: s.id, parties: _wf-parties(s.to))),
-  )))<design-workflow>]
-  mark + unit(
+  }
+  // The break keeps an authored body from joining the model's last line.
+  let body = model + for body in rest.pos() { parbreak() + body }
+  mark + _unit-with(
+    _wf-sheet(id, key, overview, commands, states, initial, ends, rules,
+      refusals, facts, saves, effects, invariants, verification, flow),
     id: id, title: title, overview: overview,
-    interface: commands.map(c => [#raw(c.id), from #_wf-party-text(c.sender)]),
+    interface: commands.map(c => [#raw(c.id), from #_wf-party-text(c.from)#if "answer" in c [; answers #c.answer]]),
     invariants: invariants,
     side-effects: (
-      writes.map(w => [Writes #raw(w)])
-      + sends.map(s => [Sends #raw(s.id) to #_wf-party-text(s.to)])
+      saves.map(name => [Saves #raw(name)]) + effects.map(_wf-effect-text)
     ),
     verification: verification, paths: paths,
-    // The break keeps an authored body from joining the model's last line.
-    model + for body in rest.pos() { parbreak() + body },
+    ..if body != none { (body,) },
   )
 }

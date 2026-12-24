@@ -365,7 +365,8 @@ PY
         "ADR-0065" "Ledger store" "rotated in place" "gallery-library" \
         "One function per block kind." "None" "gallery-tariff-switch" \
         "the debt is small" "debt-question" \
-        "gallery-lending" "Shared rule" "Refers to copies"; do
+        "gallery-lending" "Shared rules" "Refers to copies" \
+        "one instance per branch and copy" "loan is due"; do
         case "$ngtext" in
         *"$mark"*) ;;
         *) ngmissing="$ngmissing [$mark]" ;;

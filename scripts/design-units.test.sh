@@ -2446,12 +2446,12 @@ cat >"$FLOW/docs/design/design.typ" <<'EOF'
 #let title = [Zflow]
 #let body = [
   #workflow(
-    title: "Zswitch", overview: "Moves a household.", partition: "One per household.",
-    commands: ((id: "start", sender: "a caller"),), id: "switch",
+    title: "Zswitch", overview: "Moves a household.", key: (at: "household"),
+    commands: ((id: "start", from: "a caller"),), id: "switch",
     states: ("new", "done"), initial: "new", ends: ("done",),
-    rules: ((from: "new", on: "start", to: "done", sends: ("order",)),),
-    otherwise: "Refused.", reads: (), writes: ("switches",),
-    sends: ((id: "order", to: "the grid"),),
+    rules: ((from: "new", on: "start", to: "done", react: ("order",)),),
+    refusals: ((id: "not-now", when: "it is done"),), facts: (), saves: ("switches",),
+    effects: ((publish: "order", to: "the grid"),),
     invariants: (), verification: "none", paths: ("src/flow",),
   )
 ]
@@ -2461,7 +2461,7 @@ printf '# Coverage\n\n| Part | Status | Where |\n| --- | --- | --- |\n| Flow | c
 (cd "$FLOW" && git init -q . && git add -A) >/dev/null 2>&1
 run 0 "the generator writes a workflow's folder contract" -- \
   python3 ./scripts/design-units "$FLOW/docs/design" "$FLOW"
-for line in '- `start`, from a caller' '- Writes `switches`' '- Sends `order` to the grid'; do
+for line in '- `start`, from a caller' '- Saves `switches`' '- Publishes `order` to the grid'; do
   if grep -qxF -- "$line" "$FLOW/src/flow/AGENTS.md"; then
     pass_line "the workflow's folder contract states: $line"
   else

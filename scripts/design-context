@@ -124,7 +124,7 @@ SEMANTIC_FIELDS = {
         "paths",
         "body",
     },
-    "workflow": {"partition", "reads", "states", "initial", "ends", "rules", "otherwise"},
+    "workflow": {"key", "facts", "states", "initial", "ends", "rules", "refusals"},
 }
 # Markdown has six heading levels, and a unit's heading level is its depth. A
 # unit nested past the sixth level has no heading the section index can read.
@@ -1450,7 +1450,7 @@ def _workflow_markdown(
     """The model inside a workflow's unit, as labelled paragraphs.
 
     It writes no heading: the unit that holds it already carries one, and the
-    commands and sends are in that unit's interface and side effects.
+    commands and effects are in that unit's interface and side effects.
     """
 
     def text(item: object, where: str) -> str:
@@ -1467,39 +1467,54 @@ def _workflow_markdown(
         raise ProjectionError(f"workflow rules are not a filled array at {path}")
     states = names("states")
     parts = [
-        f"Partition: {text(value.get('partition'), 'partition')}",
-        "Reads: " + (", ".join(names("reads")) or "none"),
+        f"Key: {text(value.get('key'), 'key')}",
+        "Facts: " + (", ".join(names("facts")) or "none"),
     ]
     if states:
         parts.append("States: " + ", ".join(states))
-        parts.append(f"Initial: {text(value.get('initial'), 'initial')}")
-        parts.append("Ends: " + (", ".join(names("ends")) or "none"))
-    lines = []
+        parts.append(f"Starts in: {text(value.get('initial'), 'initial')}")
+        parts.append("Ends in: " + (", ".join(names("ends")) or "none"))
+    # Rules stand under the states they start in, as they do on the page.
+    groups: dict[str, list[str]] = {}
     for index, rule in enumerate(rules):
         where = f"rules[{index}]"
         if not isinstance(rule, dict):
             raise ProjectionError(f"workflow rule is not an object at {path}.{where}")
         expect_keys(
-            rule, {"from", "on", "when", "change", "to", "sends"}, f"{path}.{where}"
+            rule, {"from", "on", "when", "change", "to", "react"}, f"{path}.{where}"
         )
-        sources, sends = rule.get("from"), rule.get("sends")
-        if not isinstance(sources, list) or not isinstance(sends, list):
+        sources, react = rule.get("from"), rule.get("react")
+        if not isinstance(sources, list) or not isinstance(react, list):
             raise ProjectionError(f"workflow rule is invalid at {path}.{where}")
         line = text(rule.get("on"), f"{where}.on")
         if rule.get("when") is not None:
             line += f" [{text(rule['when'], f'{where}.when')}]"
         if sources:
-            origin = ", ".join(text(item, f"{where}.from") for item in sources)
-            line = f"{origin} -> {text(rule.get('to'), f'{where}.to')}: {line}"
+            line += f" -> {text(rule.get('to'), f'{where}.to')}"
         if rule.get("change") is not None:
-            line += f"; change: {text(rule['change'], f'{where}.change')}"
-        if sends:
-            line += "; sends: " + ", ".join(
-                text(item, f"{where}.sends") for item in sends
+            line += f"; saves: {text(rule['change'], f'{where}.change')}"
+        if react:
+            line += "; asks for: " + ", ".join(
+                text(item, f"{where}.react") for item in react
             )
-        lines.append(f"- {line}")
-    parts.append("Rules:\n" + "\n".join(lines))
-    parts.append(f"Otherwise: {text(value.get('otherwise'), 'otherwise')}")
+        origin = " or ".join(text(item, f"{where}.from") for item in sources)
+        groups.setdefault(origin, []).append(f"- {line}")
+    for origin, lines in groups.items():
+        parts.append((f"Rules in {origin}:" if origin else "Rules:") + "\n" + "\n".join(lines))
+    refusals = value.get("refusals")
+    if not isinstance(refusals, list):
+        raise ProjectionError(f"workflow refusals are not an array at {path}")
+    refused = []
+    for index, refusal in enumerate(refusals):
+        where = f"refusals[{index}]"
+        if not isinstance(refusal, dict):
+            raise ProjectionError(f"workflow refusal is not an object at {path}.{where}")
+        expect_keys(refusal, {"id", "when"}, f"{path}.{where}")
+        refused.append(
+            f"- {text(refusal.get('id'), f'{where}.id')}: "
+            f"{text(refusal.get('when'), f'{where}.when')}"
+        )
+    parts.append("Refusals:\n" + "\n".join(refused) if refused else "Refusals: none")
     return "\n\n" + "\n\n".join(parts) + "\n"
 
 

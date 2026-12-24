@@ -105,16 +105,16 @@ Adapt the questions to the system: libraries emphasize host responsibilities, re
 
 A unit's contract answers most questions. Add a block from the table in step 2 only when its rule holds, and choose the smallest representation that answers the question:
 
-| Meaning                                     | Carrier                                                                          |
-| ------------------------------------------- | -------------------------------------------------------------------------------- |
-| Purpose, rationale, limits                  | Short prose and applicable foundation blocks                                     |
-| Boundaries, responsibilities, relationships | `diagram`; `components` or a table for a short inventory                         |
-| Domain model                                | Prose, table, or semantic diagram; `entity` only when its structured fields help |
-| Commands, the rules that decide them, sends | `workflow`; name guards in words, never payload fields                           |
-| State evolution                             | `state-machine`, with abstraction limits explained                               |
-| Cooperation over time                       | `sequence` or a short walkthrough                                                |
-| Comparisons                                 | Table; chart only for meaningful quantitative evidence                           |
-| Otherwise inexpressible drawing             | `figure-block` with a raw `typst` body                                           |
+| Meaning                                       | Carrier                                                                          |
+| --------------------------------------------- | -------------------------------------------------------------------------------- |
+| Purpose, rationale, limits                    | Short prose and applicable foundation blocks                                     |
+| Boundaries, responsibilities, relationships   | `diagram`; `components` or a table for a short inventory                         |
+| Domain model                                  | Prose, table, or semantic diagram; `entity` only when its structured fields help |
+| Commands, the rules that decide them, effects | `workflow`; name guards in words, never payload fields                           |
+| State evolution                               | `state-machine`, with abstraction limits explained                               |
+| Cooperation over time                         | `sequence` or a short walkthrough                                                |
+| Comparisons                                   | Table; chart only for meaningful quantitative evidence                           |
+| Otherwise inexpressible drawing               | `figure-block` with a raw `typst` body                                           |
 
 Prefer semantic widgets and solved layout; use `diagram-native` when deliberate positioning conveys meaning. Give each drawing one question, labeled relationships, and a clear scope. Keep ownership, deployment, and temporal views separate when combining them obscures meaning; labels must carry meaning without color. Explain delivery and failure assumptions in adjacent prose.
 

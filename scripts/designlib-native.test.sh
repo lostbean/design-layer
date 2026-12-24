@@ -1324,22 +1324,23 @@ assert_invariant pseudocode-nested "steps[0].steps= must be an array" \
 # Every failing case is the SAME document with one edit, so what fails it is
 # the edit. The document compiling first is what makes that inference sound.
 WORKFLOW='#workflow(id: "wf", title: "Machine Flow", overview: [Decides.],
-  partition: [One per household.],
-  commands: ((id: "start", sender: [a caller]), (id: "answer", sender: [billing]), (id: "stop", sender: [a caller])),
+  key: (under: ("household", "offer")),
+  commands: ((id: "start", from: [a caller], answer: [a number]), (id: "answer", from: [billing]), (id: "stop", from: "wf")),
   states: ("new", "asking", "done", "refused"), initial: "new", ends: ("done", "refused"),
   rules: (
-    (from: "new", on: "start", to: "asking", sends: ("question",)),
+    (from: "new", on: "start", to: "asking", react: ("question", "wf waits")),
     (from: "asking", on: "answer", when: "yes", change: "it is settled", to: "done"),
     (from: "asking", on: "answer", when: "no", to: "refused"),
     (from: ("new", "asking"), on: "stop", to: "refused"),
   ),
-  otherwise: [Refused.], reads: ("offers",), writes: ("switches",),
-  sends: ((id: "question", to: [billing]),),
+  refusals: ((id: "not-now", when: [the state does not take it]),),
+  facts: ("offers",), saves: ("switches",),
+  effects: ((publish: "question", to: [billing]), (arm: "wf waits", command: "stop", due: [after 5 days])),
   invariants: (), verification: [A test.], paths: ())[Authored body.]'
 STATELESS='#workflow(id: "wf", title: "Plain Flow", overview: [Decides.],
-  partition: [One per tariff.], commands: ((id: "sell", sender: [a caller]),),
-  states: (), rules: ((on: "sell", when: "new"),), otherwise: [Refused.],
-  reads: (), writes: (), sends: (), invariants: (), verification: [A test.], paths: ())'
+  key: (apart: "tariff"), commands: ((id: "sell", from: [a caller]),),
+  states: (), rules: ((on: "sell", when: "new"),), refusals: (),
+  facts: (), saves: (), effects: (), invariants: (), verification: [A test.], paths: ())'
 
 # assert_workflow_draws <name> <body> <mark>... — it compiles and each mark is
 # on the page.
@@ -1367,10 +1368,25 @@ assert_workflow_draws() {
   fi
 }
 assert_workflow_draws workflow-valid "$WORKFLOW #link(<unit-wf>)[Jump.]" \
-  "start, from a caller" "Writes switches" "Sends question to billing" \
-  "One per household." "it is settled" "Authored body." "Otherwise."
+  "under household / offer" "one instance per household and offer" \
+  "start from a caller" "answers a number" "question to billing" "Publishes, outside" \
+  "wf waits sends stop" "after 5 days" "it is settled" "Next state" "not-now" "Authored body."
 assert_workflow_draws workflow-stateless "$STATELESS" \
-  "sell, from a caller" "One per tariff."
+  "sell from a caller" "apart tariff" "every command is accepted"
+assert_workflow_draws workflow-at "${STATELESS/'(apart: "tariff")'/'(at: "household")'}" \
+  "at household" "one instance per household"
+# A workflow keeps no lifecycle quietly: no drawing, and no column for a state.
+if pdftotext "$WORK/workflow-stateless.pdf" - | grep -q "States\|Next state"; then
+  fail_line "a workflow without states draws states"
+else
+  pass_line "a workflow without states draws none"
+fi
+# The states are the workflow's own, so nothing on its sheet names another block.
+if pdftotext "$WORK/workflow-valid.pdf" - | grep -qi "state machine\|partition"; then
+  fail_line "a workflow's sheet names a state machine or a partition"
+else
+  pass_line "a workflow's sheet speaks of its key and its states"
+fi
 
 # assert_workflow_rejects <name> <message> <old> <new> [source]
 assert_workflow_rejects() {
@@ -1383,24 +1399,37 @@ assert_workflow_rejects() {
   assert_invariant "workflow-$1" "$2" "$broken"
 }
 assert_workflow_rejects no-id "is missing id" 'id: "wf", ' ''
-assert_workflow_rejects no-partition "is missing partition" \
-  'partition: [One per household.],' ''
-assert_workflow_rejects no-otherwise "is missing otherwise" 'otherwise: [Refused.], ' ''
-assert_workflow_rejects no-reads "is missing reads" 'reads: ("offers",), ' ''
+assert_workflow_rejects no-key "is missing key" 'key: (under: ("household", "offer")),' ''
+assert_workflow_rejects unknown-key-kind "(apart:" '(under: ("household", "offer"))' '(beside: "household")'
+assert_workflow_rejects prose-key "(apart:" '(under: ("household", "offer"))' '[One per offer.]'
+assert_workflow_rejects under-without-part "at least one part" '("household", "offer")' '("household",)'
+assert_workflow_rejects under-twice 'declares \"household\" twice' '("household", "offer")' '("household", "household")'
+assert_workflow_rejects no-refusals "is missing refusals" \
+  'refusals: ((id: "not-now", when: [the state does not take it]),),' ''
+assert_workflow_rejects unrefused 'no rule takes command \"answer\" in state \"new\"' \
+  '((id: "not-now", when: [the state does not take it]),)' '()'
+assert_workflow_rejects no-facts "is missing facts" 'facts: ("offers",), ' ''
+assert_workflow_rejects saved-fact "in facts and in saves" 'facts: ("offers",)' 'facts: ("switches",)'
+assert_workflow_rejects unknown-effect "must be one of (send, to)" '(publish: "question"' '(email: "question"'
+assert_workflow_rejects two-effects "must be one of (send, to)" '(publish: "question"' '(send: "q", publish: "question"'
+assert_workflow_rejects no-due "is missing due" ', due: [after 5 days]' ''
+assert_workflow_rejects armed-unknown 'undeclared command \"halt\"' 'command: "stop"' 'command: "halt"'
+assert_workflow_rejects armed-unnamed 'does not name \"wf\" in from' 'command: "stop"' 'command: "answer"'
+assert_workflow_rejects bad-flow "has flow" 'invariants: ()' 'flow: "sideways", invariants: ()'
 assert_workflow_rejects no-invariants "is missing invariants" 'invariants: (), ' ''
-assert_workflow_rejects bare-string-list "writes must be a list" '("switches",)' '("switches")'
+assert_workflow_rejects bare-string-list "saves must be a list" '("switches",)' '("switches")'
 assert_workflow_rejects derived-interface "unknown attribute interface" \
   'invariants: ()' 'interface: (), invariants: ()'
 assert_workflow_rejects misspelled-guard 'unknown key \"whn\"' 'when: "yes"' 'whn: "yes"'
-assert_workflow_rejects no-sender "is missing sender" ', sender: [billing]' ''
+assert_workflow_rejects no-from "is missing from" ', from: [billing]' ''
 assert_workflow_rejects unknown-command 'undeclared command \"halt\"' 'on: "stop"' 'on: "halt"'
 assert_workflow_rejects unknown-state 'undeclared state \"finished\"' 'to: "done"' 'to: "finished"'
-assert_workflow_rejects unknown-send 'undeclared send \"query\"' '("question",)' '("query",)'
+assert_workflow_rejects unknown-react 'undeclared effect \"query\"' '("question", ' '("query", '
 assert_workflow_rejects unknown-initial 'undeclared state \"zero\"' 'initial: "new"' 'initial: "zero"'
 assert_workflow_rejects unknown-end 'undeclared state \"over\"' 'ends: ("done"' 'ends: ("over"'
 assert_workflow_rejects unused-command 'no rule for command \"pause\"' \
-  'commands: (' 'commands: ((id: "pause", sender: [a caller]), '
-assert_workflow_rejects unused-send "no rule sends it" ', sends: ("question",)' ''
+  'commands: (' 'commands: ((id: "pause", from: [a caller]), '
+assert_workflow_rejects unused-effect "no rule asks for it" '("question", "wf waits")' '("wf waits",)'
 assert_workflow_rejects duplicate-command 'declares \"start\" twice' 'id: "answer"' 'id: "start"'
 assert_workflow_rejects unguarded-pair "nothing tells apart" ', when: "no"' ''
 assert_workflow_rejects same-guard "nothing tells apart" 'when: "no"' 'when: "yes"'
@@ -1416,53 +1445,71 @@ assert_workflow_rejects stateless-initial "declares no states" \
 assert_workflow_rejects no-rules "rules is empty" '((on: "sell", when: "new"),)' '()' "$STATELESS"
 
 # --- the bounded context: what holds BETWEEN workflows -----------------------
-BOUNDED='#bounded-context(id: "shop", title: "Shop", overview: [Sells.], root: [The branch.],
-  neighbors: ((id: "buyer", role: [Buys.], kind: "actor"), (id: "bank", role: [Pays.])),
+BOUNDED='#bounded-context(id: "shop", title: "Shop", overview: [Sells.], root: "branch",
+  outside: ((id: "buyer", role: [Buys.]), (id: "bank", role: [Pays.])),
   data: ((id: "orders", key: [branch, order], holds: [The lines]), (id: "stock", key: [branch, item], holds: [A count], refers: ("orders",))),
   shared-rules: ((rule: [Stock is never negative.], over: ("stock",), enforcement: "mechanism", by: [a check]),),
   workflows: (
-    workflow(id: "order", title: "Order", overview: [Takes an order.], partition: [One per order.],
-      commands: ((id: "place", sender: ("buyer", "bank")), (id: "lapse", sender: "order")), states: (),
-      rules: ((on: "place", sends: ("lapse", "reserve", "charge")), (on: "lapse")), otherwise: [Refused.],
-      reads: (), writes: ("orders", "stock"),
-      sends: ((id: "lapse", to: "order"), (id: "reserve", to: "store"), (id: "charge", to: "bank")),
+    workflow(id: "order", title: "Order", overview: [Takes an order.], key: (under: ("branch", "order")),
+      commands: ((id: "place", from: ("buyer", "bank")), (id: "lapse", from: "order")), states: (),
+      rules: ((on: "place", react: ("order lapses", "reserve", "charge")), (on: "lapse", react: ("lapsed",))), refusals: (),
+      facts: (), saves: ("orders", "stock"),
+      effects: ((arm: "order lapses", command: "lapse", due: [in a day]), (send: "reserve", to: "store"),
+        (publish: "charge", to: "bank"), (announce: "lapsed", key: [branch])),
       invariants: (), verification: [A test.], paths: ()),
-    workflow(id: "store", title: "Store", overview: [Keeps stock.], partition: [One per item.],
-      commands: ((id: "reserve", sender: "order"),), states: (), rules: ((on: "reserve"),), otherwise: [Refused.],
-      reads: ("orders",), writes: ("stock",), sends: (),
+    workflow(id: "store", title: "Store", overview: [Keeps stock.], key: (at: "branch"),
+      commands: ((id: "reserve", from: "order"),), states: (), rules: ((on: "reserve"),), refusals: (),
+      facts: ("orders",), saves: ("stock",), effects: (),
       invariants: (), verification: [A test.], paths: ()),
   ), verification: [A test.], paths: ())[Authored body.]'
 assert_workflow_draws bounded-valid "$BOUNDED #link(<unit-shop>)[Jump.] #link(<unit-store>)[Jump.]" \
-  "order takes place, from buyer, bank" "order sends charge to bank" "Stock is never negative." \
-  "Refers to orders" "order, store" "Authored body." "place" "One per item."
+  "rooted on branch" "at branch" "under branch / order" "place from buyer, bank" "sends reserve to store" \
+  "charge to bank" "lapsed event, by branch" "Stock is never negative." \
+  "Refers to orders" "order, store" "Authored body."
+# The bands are read from the root outward, whatever order the author wrote.
+if pdftotext "$WORK/bounded-valid.pdf" - | tr '\n' ' ' | grep -q "at branch.*Store.*under branch / order.*Order"; then
+  pass_line "a bounded context lists the workflows at its root before those under it"
+else
+  fail_line "a bounded context does not order its workflows from the root outward"
+fi
+# Without a root the same block stands, once every workflow is apart.
+ROOTLESS="${BOUNDED/'root: "branch"'/root: none}"
+ROOTLESS="${ROOTLESS/'(under: ("branch", "order"))'/(apart: \"order\")}"
+ROOTLESS="${ROOTLESS/'(at: "branch")'/(apart: \"item\")}"
+assert_workflow_draws bounded-rootless "$ROOTLESS" "no root" "apart order" "apart item"
 # assert_bounded_rejects <name> <message> <old> <new>
 assert_bounded_rejects() { assert_workflow_rejects "bounded-$1" "$2" "$3" "$4" "$BOUNDED"; }
-assert_bounded_rejects no-root "is missing root" 'root: [The branch.],' ''
+assert_bounded_rejects no-root "is missing root" 'root: "branch",' ''
+assert_bounded_rejects rootless-at "has no root" 'root: "branch"' 'root: none'
+assert_bounded_rejects other-root 'is keyed at \"shelf\"' '(at: "branch")' '(at: "shelf")'
+assert_bounded_rejects under-other-root 'is keyed under \"shelf\"' '("branch", "order")' '("shelf", "order")'
+assert_bounded_rejects apart-by-root "keyed apart by it" '(at: "branch")' '(apart: "branch")'
 assert_bounded_rejects no-shared-rules "is missing shared-rules" \
   'shared-rules: ((rule: [Stock is never negative.], over: ("stock",), enforcement: "mechanism", by: [a check]),),' ''
-assert_bounded_rejects derived "unknown attribute interface" 'root: [' 'interface: (), root: ['
+assert_bounded_rejects derived "unknown attribute interface" 'root: "branch"' 'interface: (), root: "branch"'
 assert_bounded_rejects untaken "takes no such command" \
-  'commands: ((id: "reserve", sender: "order"),), states: (), rules: ((on: "reserve"),)' \
-  'commands: ((id: "hold", sender: "bank"),), states: (), rules: ((on: "hold"),)'
-assert_bounded_rejects unnamed-sender "does not name it as a sender" \
-  '(id: "reserve", sender: "order")' '(id: "reserve", sender: "bank")'
+  'commands: ((id: "reserve", from: "order"),), states: (), rules: ((on: "reserve"),)' \
+  'commands: ((id: "hold", from: "bank"),), states: (), rules: ((on: "hold"),)'
+assert_bounded_rejects unnamed-from "does not name it in from" \
+  '(id: "reserve", from: "order")' '(id: "reserve", from: "bank")'
 assert_bounded_rejects unsent "which does not send it" \
-  '(id: "place", sender: ("buyer", "bank"))' '(id: "place", sender: ("buyer", "bank", "store"))'
-assert_bounded_rejects unknown-party 'undeclared party \"bnak\"' '(id: "charge", to: "bank")' '(id: "charge", to: "bnak")'
-assert_bounded_rejects prose-party "is prose" '(id: "charge", to: "bank")' '(id: "charge", to: [the bank])'
-assert_bounded_rejects unused-neighbor 'declares neighbor \"post\"' 'neighbors: (' 'neighbors: ((id: "post", role: [Mails.]), '
-assert_bounded_rejects shared-name 'declares \"store\" twice' 'neighbors: (' 'neighbors: ((id: "store", role: [Mails.]), '
-assert_bounded_rejects unknown-kind "not-a-kind" 'kind: "actor"' 'kind: "not-a-kind"'
-assert_bounded_rejects unknown-read 'undeclared data \"order\"' 'reads: ("orders",)' 'reads: ("order",)'
-assert_bounded_rejects unknown-write 'undeclared data \"stocks\"' 'writes: ("stock",)' 'writes: ("stocks",)'
+  '(id: "place", from: ("buyer", "bank"))' '(id: "place", from: ("buyer", "bank", "store"))'
+assert_bounded_rejects unknown-party 'undeclared party \"byer\"' '("buyer", "bank")' '("byer", "bank")'
+assert_bounded_rejects unknown-outside 'undeclared party outside \"bnak\"' '(publish: "charge", to: "bank")' '(publish: "charge", to: "bnak")'
+assert_bounded_rejects publish-inside 'undeclared party outside \"store\"' '(publish: "charge", to: "bank")' '(publish: "charge", to: "store")'
+assert_bounded_rejects send-outside 'undeclared workflow \"bank\"' '(publish: "charge"' '(send: "charge"'
+assert_bounded_rejects prose-party "is prose" '(publish: "charge", to: "bank")' '(publish: "charge", to: [the bank])'
+assert_bounded_rejects unused-outside 'declares \"post\" outside' 'outside: (' 'outside: ((id: "post", role: [Mails.]), '
+assert_bounded_rejects shared-name 'declares \"store\" twice' 'outside: (' 'outside: ((id: "store", role: [Mails.]), '
+assert_bounded_rejects unknown-fact 'undeclared data \"order\"' 'facts: ("orders",)' 'facts: ("order",)'
+assert_bounded_rejects unknown-saved 'undeclared data \"stocks\"' 'saves: ("stock",)' 'saves: ("stocks",)'
 assert_bounded_rejects unknown-refers 'undeclared data \"order\"' 'refers: ("orders",)' 'refers: ("order",)'
-assert_bounded_rejects unused-data "no workflow reads or writes it" 'data: (' 'data: ((id: "spare", key: [k], holds: [h]), '
+assert_bounded_rejects unused-data "no workflow loads or saves it" 'data: (' 'data: ((id: "spare", key: [k], holds: [h]), '
 assert_bounded_rejects unknown-over 'undeclared data \"stok\"' 'over: ("stock",)' 'over: ("stok",)'
 assert_bounded_rejects enforcement "enforcement" 'enforcement: "mechanism"' 'enforcement: "hope"'
 assert_bounded_rejects not-a-workflow "is not one workflow" 'workflows: (' 'workflows: ([Prose.], '
 assert_bounded_rejects workflow-in-body "holds a workflow in its body" '[Authored body.]' "[$STATELESS]"
 assert_guideline bounded-shared-data "no rule covers it" "${BOUNDED/'over: ("stock",)'/'over: ("orders",)'}"
-assert_invariant md-table-widths "one width for each column" '#md-table(2, ([a], [b]), widths: (auto,))'
 
 assert_invariant code-block-language "language must be a non-empty string" \
   '#code-block("", "value")'

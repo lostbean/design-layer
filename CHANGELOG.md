@@ -2,23 +2,25 @@
 
 ## Unreleased
 
-- Added the `#workflow` block: a design unit whose commands, states, and rules
-  are declared once as data. The unit's interface and side effects, the state
-  machine, and the rule table are derived from that declaration, and the
-  Markdown projection carries every guard, change, and send. An undeclared
-  name, a command no rule takes, a send no rule sends, two rules nothing tells
-  apart, and an unreachable or dead-end state fail the render. A workflow with
-  no lifecycle declares `states: ()`. Its anchor, folder contract, and `--unit`
-  selector are the unit's. Existing layers are unaffected.
+- Added the `#workflow` block: a design unit whose key, commands, states, rules,
+  refusals, and effects are declared once as data. The key says how its instances
+  stand to the root of the context: `at` it, `under` it, or `apart`. The unit's
+  interface and side effects are derived, and the page draws one sheet: what
+  arrives, what is loaded and saved, what is asked for, the states, and the rules
+  under each state. The Markdown projection carries every guard, change, and
+  effect. An undeclared name, a command no rule takes, an effect no rule asks
+  for, two rules nothing tells apart, and an unreachable or dead-end state fail
+  the render. A workflow with no lifecycle declares `states: ()`. Its anchor,
+  folder contract, and `--unit` selector are the unit's. Existing layers are
+  unaffected.
 - Added the `#bounded-context` block: a unit that groups workflows sharing data.
-  It declares the root partition, neighbors, data, and shared rules, and
-  compares both ends of every message between its workflows. A command nobody
-  takes, a command nobody sends, and an undeclared party or data name fail the
-  render. The message diagram and the table of writers and readers are derived.
+  It declares the root, who is outside, the data, and the shared rules. It
+  checks each workflow's key against the root and compares both ends of every
+  message. The page lists the workflows by key, between what arrives from outside
+  and what leaves.
 - `layer-integrity` no longer reports a repeated list of quoted names, such as
   `("offers", "switches")`, as duplicate prose. A list beside prose still
   counts.
-- `md-table` accepts `widths:` to size columns explicitly.
 
 - The checks no longer take the repository from an inherited git
   environment. A commit hook exports `GIT_DIR` and `GIT_INDEX_FILE` without

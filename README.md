@@ -313,56 +313,72 @@ the selector `--unit billing-ledger`.
 
 ### Workflows
 
-A `workflow` is a unit whose behavior is declared as rules. State the commands,
-the states, and the rules once; the unit's interface and side effects, the state
-machine, and the rule table are derived from them, so they cannot disagree:
+A `workflow` is a unit whose behavior is declared as rules. State its key, the
+commands, the states, the rules, and the effects once. The unit's interface and
+side effects, the drawn states, and the rules under each state are derived from
+them, so they cannot disagree:
 
 ```typst
 #workflow(
   id: "loan",
   title: "Loan",
   overview: [Lends one copy of a book.],
-  partition: [One instance per copy.],
+  key: (under: ("branch", "copy")),
   commands: (
-    (id: "borrow", sender: [a reader]),
-    (id: "return", sender: [a reader]),
+    (id: "borrow", from: "reader"),
+    (id: "return", from: "reader"),
+    (id: "remind", from: "loan"),
   ),
   states: ("available", "lent"),
   initial: "available",
   rules: (
     (from: "available", on: "borrow", when: [the reader is a member],
-      to: "lent", sends: ("reminder",)),
+      change: [the reader and the due day], to: "lent", react: ("loan is due",)),
+    (from: "lent", on: "remind", to: "lent", react: ("reminder",)),
     (from: "lent", on: "return", to: "available"),
   ),
-  otherwise: [The command is refused.],
-  reads: ("members",),
-  writes: ("loans",),
-  sends: ((id: "reminder", to: [the post]),),
+  refusals: (
+    (id: "not-a-member", when: [the reader is not a member]),
+    (id: "not-now", when: [the copy is lent, or nobody has it]),
+  ),
+  facts: ("members",),
+  saves: ("loans",),
+  effects: (
+    (arm: "loan is due", command: "remind", due: [on the due day]),
+    (publish: "reminder", to: "post"),
+  ),
   invariants: ([A copy has at most one borrower.],),
   verification: [`make test-loans`],
   paths: ("src/loans",),
 )
 ```
 
-An undeclared name, a command no rule takes, two rules nothing tells apart, and
-an unreachable or dead-end state each fail the render. The checks cover the
-declaration, not the code behind it. A workflow that keeps no lifecycle declares
-`states: ()`.
+The key says how the instances stand to the root of the context: `at` the root,
+`under` it, or `apart` from any. An undeclared name, a command no rule takes, two
+rules nothing tells apart, and an unreachable or dead-end state each fail the
+render. The checks cover the declaration, not the code behind it. A workflow that
+keeps no lifecycle declares `states: ()`.
 
 ### Bounded contexts
 
-A `bounded-context` groups the workflows that share data. It takes the root
-partition, the neighbors, the data, the rules every writer keeps, and the
-workflows themselves:
+A `bounded-context` groups the workflows that share data. It takes the root, who
+is outside, the data, the rules every workflow saving it keeps, and the workflows
+themselves:
 
 ```typst
 #bounded-context(
   id: "lending",
   title: "Lending",
   overview: [Decides who has which copy of a book.],
-  root: [The branch of the library.],
-  neighbors: ((id: "reader", role: [Borrows and returns.], kind: "actor"),),
-  data: ((id: "loans", key: [branch, copy], holds: [The reader]),),
+  root: "branch",
+  outside: (
+    (id: "reader", role: [Borrows and returns.]),
+    (id: "post", role: [Delivers reminders.]),
+  ),
+  data: (
+    (id: "loans", key: [branch, copy], holds: [The reader and the due day]),
+    (id: "members", key: [branch, reader], holds: [Who may borrow]),
+  ),
   shared-rules: (),
   workflows: (loan,),
   verification: [`make test-lending`],
@@ -370,10 +386,11 @@ workflows themselves:
 )
 ```
 
-Inside it, `sender:` and `to:` name a workflow or a neighbor by id, so both ends
-of a message are compared: sending a command nobody takes, or expecting one
-nobody sends, fails the render. The message diagram and the table of who writes
-and reads each data name are derived.
+Inside it, `from:` and `to:` name a workflow or someone outside by id, so both
+ends of a message are compared: sending a command nobody takes, or expecting one
+nobody sends, fails the render. So does a workflow keyed by another root. The page
+lists the workflows by key, from the root outward, between what arrives and what
+leaves.
 
 ### Diagram node tints
 

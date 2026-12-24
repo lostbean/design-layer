@@ -56,8 +56,9 @@
 //   formula.typ    display equations with notation and citation furniture
 //   pseudocode.typ implementation-neutral procedures with structured control flow
 //   unit.typ       the design unit: one required contract at every depth
+//   sheet.typ      how a context and a workflow are both drawn
 //   workflow.typ   a unit whose commands, states, and rules are declared once
-//   bounded-context.typ  workflows, their data, and their neighbors, compared
+//   bounded-context.typ  workflows by key, their data, and who is outside
 #import "schema.typ": *
 #import "semantic.typ": *
 #import "tokens.typ": *

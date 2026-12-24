@@ -1415,6 +1415,19 @@ assert_workflow_rejects two-effects "must be one of (send, to)" '(publish: "ques
 assert_workflow_rejects no-due "is missing due" ', due: [after 5 days]' ''
 assert_workflow_rejects armed-unknown 'undeclared command \"halt\"' 'command: "stop"' 'command: "halt"'
 assert_workflow_rejects armed-unnamed 'does not name \"wf\" in from' 'command: "stop"' 'command: "answer"'
+# A deadline may send its command to another workflow, and then that command is
+# the other one's to declare. Alone, a workflow cannot be compared with it.
+assert_workflow_draws workflow-arms-another \
+  "${WORKFLOW/'command: "stop", due'/'command: "collect", to: "collection", due'}" \
+  "Sends when due" "wf waits sends collect to" "collection" "after 5 days" "stop from wf"
+assert_workflow_draws workflow-arms-itself "${WORKFLOW/'command: "stop", due'/'command: "stop", to: "wf", due'}" \
+  "wf waits sends stop"
+assert_workflow_draws workflow-arms-one-of-two "${WORKFLOW/'command: "stop", due'/'command: ("collect", "write-off"), to: "collection", due'}" \
+  "collect or write-off"
+assert_workflow_rejects armed-none ".command is empty" 'command: "stop"' 'command: ()'
+assert_workflow_rejects armed-second 'undeclared command \"halt\"' 'command: "stop"' 'command: ("stop", "halt")'
+assert_workflow_rejects armed-many "must name one workflow" 'command: "stop", due' 'command: "stop", to: ("a", "b"), due'
+assert_workflow_rejects armed-prose "must name one workflow" 'command: "stop", due' 'command: "stop", to: [a clerk], due'
 assert_workflow_rejects bad-flow "has flow" 'invariants: ()' 'flow: "sideways", invariants: ()'
 assert_workflow_rejects no-invariants "is missing invariants" 'invariants: (), ' ''
 assert_workflow_rejects bare-string-list "saves must be a list" '("switches",)' '("switches")'
@@ -1467,6 +1480,12 @@ assert_workflow_draws bounded-valid "$BOUNDED #link(<unit-shop>)[Jump.] #link(<u
   "rooted on branch" "at branch" "under branch / order" "place from buyer, bank" "sends reserve to store" \
   "charge to bank" "lapsed event, by branch" "Stock is never negative." \
   "branch, last = order" "any number" "one or none" "joined by queries only" "order, store" "Authored body."
+# A deadline between two workflows has two ends, as a send has.
+ARMED="${BOUNDED/'(send: "reserve", to: "store")'/'(arm: "reserve", command: "restock", to: "store", due: [at night])'}"
+ARMED="${ARMED/'(id: "reserve", from: "order")'/'(id: "restock", from: "order")'}"
+ARMED="${ARMED/'(on: "reserve")'/'(on: "restock")'}"
+assert_workflow_draws bounded-armed "$ARMED" \
+  "sends restock to store when reserve is due" "restock from order" "at night"
 # The bands are read from the root outward, whatever order the author wrote.
 if pdftotext "$WORK/bounded-valid.pdf" - | tr '\n' ' ' | grep -q "at branch.*Store.*under branch / order.*Order"; then
   pass_line "a bounded context lists the workflows at its root before those under it"
@@ -1478,11 +1497,29 @@ ROOTLESS="${BOUNDED/'root: "branch"'/root: none}"
 ROOTLESS="${ROOTLESS/'(under: ("branch", "order"))'/(apart: \"order\")}"
 ROOTLESS="${ROOTLESS/'(at: "branch")'/(apart: \"item\")}"
 assert_workflow_draws bounded-rootless "$ROOTLESS" "no root" "apart order" "apart item"
+# The border is the context's and holds every table. Only data whose key begins
+# with the root is one set per root, and what stands beside it is named as such.
+APART="${BOUNDED/'(id: "orders", key: ("branch", "order")'/'(id: "orders", key: ("order",)'}"
+assert_workflow_draws bounded-apart-data "$APART" \
+  "shop · owns all these tables" "one set per branch" "not keyed by branch"
+# assert_border_omits <fixture> <mark> <claim>
+assert_border_omits() {
+  local text
+  text="$(pdftotext "$WORK/$1.pdf" - | tr '\n' ' ')"
+  case "$text" in
+  *"owns all these tables"*"$2"* | *"$2"*"owns all these tables"*) fail_line "$3: found [$2]" ;;
+  *"owns all these tables"*) pass_line "$3" ;;
+  *) fail_line "$3: the context's border is absent" ;;
+  esac
+}
+assert_border_omits bounded-valid "not keyed by" "data all keyed by the root has nothing beside it"
+assert_border_omits bounded-rootless "one set per" "a context without a root draws only its own border"
+assert_border_omits bounded-rootless "not keyed by" "a context without a root calls no data unkeyed"
 # Data that refers to nothing is a list, and a drawing of loose boxes says
 # nothing the table does not.
 UNRELATED="${BOUNDED/'refers: ((to: "orders", cardinality: "0..n : 0..1", on: ("branch", "last = order"), by: "query"),)'/}"
 assert_workflow_draws bounded-unrelated "$UNRELATED" "Loaded as a fact by"
-if pdftotext "$WORK/bounded-unrelated.pdf" - | grep -q "keyed by"; then
+if pdftotext "$WORK/bounded-unrelated.pdf" - | grep -q "owns all these tables"; then
   fail_line "a bounded context draws relations where its data has none"
 else
   pass_line "a bounded context draws relations only where its data has them"
@@ -1504,6 +1541,14 @@ assert_bounded_rejects unnamed-from "does not name it in from" \
   '(id: "reserve", from: "order")' '(id: "reserve", from: "bank")'
 assert_bounded_rejects unsent "which does not send it" \
   '(id: "place", from: ("buyer", "bank"))' '(id: "place", from: ("buyer", "bank", "store"))'
+assert_armed_rejects() { assert_workflow_rejects "bounded-armed-$1" "$2" "$3" "$4" "$ARMED"; }
+assert_armed_rejects untaken "takes no such command" 'command: "restock"' 'command: "refill"'
+assert_armed_rejects second-untaken 'sends \"refill\"' 'command: "restock"' 'command: ("restock", "refill")'
+assert_armed_rejects unnamed-from "does not name it in from" \
+  '(id: "restock", from: "order")' '(id: "restock", from: "bank")'
+assert_armed_rejects outside 'undeclared workflow \"bank\"' 'to: "store", due' 'to: "bank", due'
+assert_armed_rejects unsent "which does not send it" \
+  '(arm: "reserve", command: "restock", to: "store", due: [at night])' '(announce: "reserve", key: [branch])'
 assert_bounded_rejects unknown-party 'undeclared party \"byer\"' '("buyer", "bank")' '("byer", "bank")'
 assert_bounded_rejects unknown-outside 'undeclared party outside \"bnak\"' '(publish: "charge", to: "bank")' '(publish: "charge", to: "bnak")'
 assert_bounded_rejects publish-inside 'undeclared party outside \"store\"' '(publish: "charge", to: "bank")' '(publish: "charge", to: "store")'

@@ -365,7 +365,7 @@ PY
         "ADR-0065" "Ledger store" "rotated in place" "gallery-library" \
         "One function per block kind." "None" "gallery-tariff-switch" \
         "the debt is small" "debt-question" \
-        "gallery-lending" "Shared rules" "keyed by branch" "one or none" \
+        "gallery-lending" "Shared rules" "owns all these tables" "one set per branch" "one or none" \
         "one instance per branch and copy" "loan is due"; do
         case "$ngtext" in
         *"$mark"*) ;;

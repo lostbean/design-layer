@@ -1329,7 +1329,9 @@ An effect is one of:
 - `(send: "start", to: "switch")`: a command to a workflow of the same context;
 - `(arm: "offer expires", command: "expire", due: [after 14 days])`: a deadline,
   which sends the workflow one of its own commands. That command names the
-  workflow in `from:`;
+  workflow in `from:`. With `to: "collection"` the deadline sends a command of
+  that other workflow of the same context instead. A deadline that sends one of
+  several lists them: `command: ("remind", "mark-overdue")`;
 - `(publish: "grid-order", to: "grid")`: a message to an outlet outside;
 - `(announce: "tariff-started", key: [household])`: an event, to whoever listens.
 
@@ -1403,9 +1405,10 @@ of each message agree. It is spelled out because `context` is a Typst keyword.
   `cardinality:` as on `#relates` (`<this> : <other>` over `1`, `0..1`, `n`,
   `0..n`), `on:` the names that join them (`"number = switch"` when they
   differ), and `by:` either `"foreign-key"` or `"query"` for a join that only
-  queries make. With at least one relation the page draws the data as a graph,
-  with the data keyed by the root in one frame. Leave it out when the storage is
-  not relational.
+  queries make. With at least one relation the page draws the data as a graph
+  inside one strong border, which is the context. The data keyed by the root
+  stands on a tinted ground within it, and the rest is labelled as not keyed by
+  the root. Leave it out when the storage is not relational.
 - `shared-rules:` is what every workflow saving the data in `over:` must keep.
   `enforcement:` takes the same values as on `#invariant`, and `by:` names what
   holds it.
@@ -1413,7 +1416,7 @@ of each message agree. It is spelled out because `context` is a Typst keyword.
   Write the calls in `design.typ`, where the gate reads unit anchors.
 
 Inside a bounded context, `from:` and `to:` are ids: another workflow, someone
-outside, or the workflow itself for a deadline. Use a list for several:
+outside, or the workflow itself for a deadline of its own. Use a list for several:
 `from: ("grid", "clerk")`.
 
 The page draws the workflows in bands by key, from the root outward. What arrives

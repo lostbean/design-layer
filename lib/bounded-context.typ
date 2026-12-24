@@ -31,7 +31,7 @@
 #import "census.typ": CARDINALITY
 #import "unit.typ": _unit-with
 #import "workflow.typ": (
-  _WF-KEYS, _wf-key-means, _wf-key-shown, _wf-list, _wf-name,
+  _wf-armed, _WF-KEYS, _wf-key-means, _wf-key-shown, _wf-list, _wf-name,
   _wf-record, _wf-text, _wf-unique,
 )
 
@@ -86,8 +86,8 @@
 // both are checked: what one sends the other takes, and what one says it is
 // sent, the other sends. Someone outside has only the end this context states.
 //
-// The effect says which side its other end is on: a send stays inside, and a
-// publish leaves.
+// The effect says which side its other end is on: a send and a deadline stay
+// inside, and a publish leaves.
 #let _bc-check-messages(id, workflows, outside) = {
   let ids = workflows.map(w => w.id)
   let by-id(name) = workflows.find(w => w.id == name)
@@ -109,7 +109,7 @@
       for party in c.parties.filter(p => p in ids) {
         let sent = by-id(party).effects.any(e => w.id in e.parties and (
           (e.kind == "send" and e.id == c.id)
-            or (e.kind == "arm" and e.command == c.id)
+            or (e.kind == "arm" and c.id in e.commands)
         ))
         if not sent {
           _bc-fail(id, "workflow " + repr(w.id) + " takes " + repr(c.id)
@@ -126,17 +126,20 @@
           used.push(party)
         }
       }
-      if e.kind != "send" { continue }
+      if e.kind not in ("send", "arm") { continue }
       named(where, e.parties)
-      for party in e.parties {
+      let (commands, does) = if e.kind == "send" { ((e.id,), " sends ") } else {
+        (e.commands, " arms deadline " + repr(e.id) + ", which sends ")
+      }
+      for (party, command) in e.parties.map(p => commands.map(c => (p, c))).join() {
         _bc-known(id, where, "workflow", party, ids)
-        let taken = by-id(party).commands.find(c => c.id == e.id)
+        let taken = by-id(party).commands.find(c => c.id == command)
         if taken == none {
-          _bc-fail(id, "workflow " + repr(w.id) + " sends " + repr(e.id)
+          _bc-fail(id, "workflow " + repr(w.id) + does + repr(command)
             + " to " + repr(party) + ", which takes no such command")
         }
         if taken.parties == none or w.id not in taken.parties {
-          _bc-fail(id, "workflow " + repr(w.id) + " sends " + repr(e.id)
+          _bc-fail(id, "workflow " + repr(w.id) + does + repr(command)
             + " to " + repr(party) + ", which does not name it in from")
         }
       }
@@ -180,7 +183,9 @@
   for band in _bc-by-key(flows) {
     rows.push[#_wf-key-shown(band.key) #_sheet-quiet[· #_wf-key-means(band.key)]]
     for w in band.flows {
-      let sent = w.effects.filter(e => e.kind == "send")
+      let sent = w.effects.filter(e => (
+        e.kind == "send" or (e.kind == "arm" and e.to != w.id)
+      ))
       rows.push((
         _sheet-in(_bc-inbound(w, outside).map(((name, from)) => (
           name, [from #from.join(", ")],
@@ -191,7 +196,7 @@
           ))
           block(above: 4pt, below: 0pt, w.overview)
           for e in sent {
-            block(above: 5pt, below: 0pt)[#_sheet-quiet[sends] #_sheet-id(e.id) #_sheet-quiet[to] #e.parties.join(", ")]
+            block(above: 5pt, below: 0pt)[#_sheet-quiet[sends] #if e.kind == "arm" { _wf-armed(e) } else { _sheet-id(e.id) } #_sheet-quiet[to] #e.parties.join(", ")#if e.kind == "arm" [ #_sheet-quiet[when] #e.id #_sheet-quiet[is due]]]
           }
         },
         _sheet-out(_bc-outbound(w).map(e => (
@@ -396,7 +401,9 @@
         w.id, [#band.key.kind #band.key.parts.join(" / ")],
         w.commands.map(c => c.id + " from " + c.parties.join(", ")).join("; "),
         w.effects.map(e => (
-          if e.kind == "arm" { "deadline " + e.id }
+          if e.kind == "arm" {
+            "deadline " + e.id + if e.to != w.id { ", " + e.commands.join(" or ") + " to " + e.to }
+          }
           else if e.kind == "announce" { "event " + e.id }
           else { e.id + " to " + e.parties.join(", ") }
         )).join("; ", default: "—"),
@@ -431,7 +438,7 @@
     }
     if data.len() > 0 {
       _sheet-part([Data], if relations.len() > 0 {
-        _sheet-relations(root, data, relations)
+        _sheet-relations(id, root, data, relations)
       })
       _sheet-table((2.1cm, 2.9cm, 1fr, 2.7cm, 3cm), (
         [Name], [Key], [Holds], [Saved by], [Loaded as a fact by],

@@ -245,6 +245,85 @@
 )
 
 #section(
+  title: "Workflows",
+  lead: "A workflow is a unit whose rules are data.",
+  body: [
+    #workflow(
+      id: "gallery-tariff-switch",
+      title: "Tariff switch",
+      overview: [Moves a household to the tariff of an offer it accepted.],
+      partition: [One instance per household.],
+      commands: (
+        (id: "start", sender: [the offer workflow]),
+        (id: "debt-answered", sender: [billing]),
+        (id: "reviewed", sender: [a person]),
+        (id: "grid-answered", sender: [the grid operator]),
+        (id: "withdraw", sender: [the household]),
+        (id: "time-up", sender: [its own deadline]),
+      ),
+      states: (
+        "new", "checking", "review", "asking-grid", "scheduled",
+        "active", "refused", "withdrawn",
+      ),
+      initial: "new",
+      ends: ("active", "refused", "withdrawn"),
+      rules: (
+        (from: "new", on: "start", to: "checking", sends: ("debt-question",)),
+        (from: "checking", on: "debt-answered", when: [there is no debt],
+          to: "asking-grid", sends: ("grid-order",)),
+        (from: "checking", on: "debt-answered", when: [the debt is small],
+          to: "review"),
+        (from: "checking", on: "debt-answered", when: [the debt is large],
+          to: "refused"),
+        (from: "review", on: "reviewed", when: [approved], to: "asking-grid",
+          sends: ("grid-order",)),
+        (from: "review", on: "reviewed", when: [rejected], to: "refused"),
+        (from: "review", on: "time-up", to: "refused"),
+        (from: ("checking", "review"), on: "withdraw", to: "withdrawn"),
+        (from: "asking-grid", on: "grid-answered", when: [accepted],
+          change: [the first month is fixed], to: "scheduled"),
+        (from: "asking-grid", on: "grid-answered", when: [refused],
+          to: "refused"),
+        (from: "scheduled", on: "time-up", to: "active",
+          sends: ("tariff-change",)),
+      ),
+      otherwise: [The command is refused and nothing changes.],
+      reads: ("offers",),
+      writes: ("switches",),
+      sends: (
+        (id: "debt-question", to: [billing]),
+        (id: "grid-order", to: [the grid operator]),
+        (id: "tariff-change", to: [the contract workflow]),
+      ),
+      invariants: ([A household has at most one open switch.],),
+      verification: [The rules are tested without a database.],
+      paths: (),
+    )
+
+    #workflow(
+      id: "gallery-tariff-sale",
+      title: "Tariff sale",
+      overview: [Puts a tariff on sale. It keeps no lifecycle, so it declares
+        no states.],
+      partition: [One instance per tariff.],
+      commands: ((id: "offer-tariff", sender: [an operator]),),
+      states: (),
+      rules: (
+        (on: "offer-tariff", when: [the prices are new],
+          change: [the tariff is stored]),
+      ),
+      otherwise: [The command is refused.],
+      reads: (),
+      writes: ("tariffs",),
+      sends: (),
+      invariants: (),
+      verification: [The rules are tested without a database.],
+      paths: (),
+    )
+  ],
+)
+
+#section(
   title: "Magnitudes and breadth",
   lead: "A tile states a fact; a coverage row states a decision.",
   body: [

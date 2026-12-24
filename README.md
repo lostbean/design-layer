@@ -311,6 +311,44 @@ the selector `--unit billing-ledger`.
 `#let context_command = "nix run .#design-gate-context --"` from the root
 `design.typ` to print your own forwarding app in that region.
 
+### Workflows
+
+A `workflow` is a unit whose behavior is declared as rules. State the commands,
+the states, and the rules once; the unit's interface and side effects, the state
+machine, and the rule table are derived from them, so they cannot disagree:
+
+```typst
+#workflow(
+  id: "loan",
+  title: "Loan",
+  overview: [Lends one copy of a book.],
+  partition: [One instance per copy.],
+  commands: (
+    (id: "borrow", sender: [a reader]),
+    (id: "return", sender: [a reader]),
+  ),
+  states: ("available", "lent"),
+  initial: "available",
+  rules: (
+    (from: "available", on: "borrow", when: [the reader is a member],
+      to: "lent", sends: ("reminder",)),
+    (from: "lent", on: "return", to: "available"),
+  ),
+  otherwise: [The command is refused.],
+  reads: ("members",),
+  writes: ("loans",),
+  sends: ((id: "reminder", to: [the post]),),
+  invariants: ([A copy has at most one borrower.],),
+  verification: [`make test-loans`],
+  paths: ("src/loans",),
+)
+```
+
+An undeclared name, a command no rule takes, two rules nothing tells apart, and
+an unreachable or dead-end state each fail the render. The checks cover the
+declaration, not the code behind it. A workflow that keeps no lifecycle declares
+`states: ()`.
+
 ### Diagram node tints
 
 `#diagram` and `#diagram-native` accept an optional `tint:` on each node. The

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Added the `#workflow` block: a design unit whose commands, states, and rules
+  are declared once as data. The unit's interface and side effects, the state
+  machine, and the rule table are derived from that declaration, and the
+  Markdown projection carries every guard, change, and send. An undeclared
+  name, a command no rule takes, a send no rule sends, two rules nothing tells
+  apart, and an unreachable or dead-end state fail the render. A workflow with
+  no lifecycle declares `states: ()`. Its anchor, folder contract, and `--unit`
+  selector are the unit's. Existing layers are unaffected.
+
 - The checks no longer take the repository from an inherited git
   environment. A commit hook exports `GIT_DIR` and `GIT_INDEX_FILE` without
   `GIT_WORK_TREE`, so git took the current directory as the top of the work

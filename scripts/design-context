@@ -120,6 +120,7 @@ SEMANTIC_FIELDS = {
         "paths",
         "body",
     },
+    "workflow": {"partition", "reads", "states", "initial", "ends", "rules", "otherwise"},
 }
 # Markdown has six heading levels, and a unit's heading level is its depth. A
 # unit nested past the sixth level has no heading the section index can read.
@@ -1436,6 +1437,68 @@ def _state_machine_markdown(
     return "\n\n" + heading + "\n\n" + "\n\n".join(field for field in fields if field) + "\n"
 
 
+def _workflow_markdown(
+    value: dict[str, object],
+    path: str,
+    term_titles: Mapping[str, str] | None,
+    context_names: frozenset[str] | None,
+) -> str:
+    """The model inside a workflow's unit, as labelled paragraphs.
+
+    It writes no heading: the unit that holds it already carries one, and the
+    commands and sends are in that unit's interface and side effects.
+    """
+
+    def text(item: object, where: str) -> str:
+        return field_text(item, f"{path}.{where}", term_titles, context_names)
+
+    def names(field: str) -> list[str]:
+        items = value.get(field)
+        if not isinstance(items, list):
+            raise ProjectionError(f"workflow {field} is not an array at {path}")
+        return [text(item, f"{field}[{index}]") for index, item in enumerate(items)]
+
+    rules = value.get("rules")
+    if not isinstance(rules, list) or not rules:
+        raise ProjectionError(f"workflow rules are not a filled array at {path}")
+    states = names("states")
+    parts = [
+        f"Partition: {text(value.get('partition'), 'partition')}",
+        "Reads: " + (", ".join(names("reads")) or "none"),
+    ]
+    if states:
+        parts.append("States: " + ", ".join(states))
+        parts.append(f"Initial: {text(value.get('initial'), 'initial')}")
+        parts.append("Ends: " + (", ".join(names("ends")) or "none"))
+    lines = []
+    for index, rule in enumerate(rules):
+        where = f"rules[{index}]"
+        if not isinstance(rule, dict):
+            raise ProjectionError(f"workflow rule is not an object at {path}.{where}")
+        expect_keys(
+            rule, {"from", "on", "when", "change", "to", "sends"}, f"{path}.{where}"
+        )
+        sources, sends = rule.get("from"), rule.get("sends")
+        if not isinstance(sources, list) or not isinstance(sends, list):
+            raise ProjectionError(f"workflow rule is invalid at {path}.{where}")
+        line = text(rule.get("on"), f"{where}.on")
+        if rule.get("when") is not None:
+            line += f" [{text(rule['when'], f'{where}.when')}]"
+        if sources:
+            origin = ", ".join(text(item, f"{where}.from") for item in sources)
+            line = f"{origin} -> {text(rule.get('to'), f'{where}.to')}: {line}"
+        if rule.get("change") is not None:
+            line += f"; change: {text(rule['change'], f'{where}.change')}"
+        if sends:
+            line += "; sends: " + ", ".join(
+                text(item, f"{where}.sends") for item in sends
+            )
+        lines.append(f"- {line}")
+    parts.append("Rules:\n" + "\n".join(lines))
+    parts.append(f"Otherwise: {text(value.get('otherwise'), 'otherwise')}")
+    return "\n\n" + "\n\n".join(parts) + "\n"
+
+
 def _sequence_step_lines(
     step: object,
     path: str,
@@ -1995,6 +2058,8 @@ def semantic_markdown(
     if kind == "state-machine":
         level = heading_level if heading_level is not None else 3
         return _state_machine_markdown(value, path, level, term_titles, context_names)
+    if kind == "workflow":
+        return _workflow_markdown(value, path, term_titles, context_names)
     if kind == "sequence":
         level = heading_level if heading_level is not None else 3
         return _sequence_markdown(value, path, level, term_titles, context_names)

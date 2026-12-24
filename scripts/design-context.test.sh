@@ -1203,4 +1203,53 @@ fi
 
 assert_failure 2 output-write-failure ./scripts/design-context "$LAYER" --output "$WORK/no-parent/output.md"
 
+# A workflow projects as its unit plus one model, and a rule keeps its guard,
+# its change, and its sends in Markdown, where no drawing carries them.
+workflow_docs="$WORK/workflow-docs"
+mkdir -p "$workflow_docs/design/.render"
+cp -R "$LAYER/.render/." "$workflow_docs/design/.render/"
+cp "$single_docs/COVERAGE.md" "$workflow_docs/COVERAGE.md"
+cat >"$workflow_docs/design/CONTEXT.typ" <<'EOF'
+#let terms = ()
+EOF
+cat >"$workflow_docs/design/design.typ" <<'EOF'
+#import ".render/designlib.typ": *
+#let title = [Workflows]
+#let body = [
+  #workflow(id: "switch", title: "Switch", overview: [Moves a household.],
+    partition: [One per household.],
+    commands: ((id: "start", sender: [a caller]), (id: "answer", sender: [billing])),
+    states: ("new", "asking", "done"), initial: "new", ends: ("done",),
+    rules: (
+      (from: "new", on: "start", to: "asking", sends: ("question",)),
+      (from: ("new", "asking"), on: "answer", when: [the debt is clear], change: [it is settled], to: "done"),
+    ),
+    otherwise: [Refused.], reads: ("offers",), writes: ("switches",),
+    sends: ((id: "question", to: [billing]),),
+    invariants: (), verification: [A test.], paths: ())[Authored body.]
+  #workflow(id: "sale", title: "Sale", overview: [Sells.], partition: [One per tariff.],
+    commands: ((id: "sell", sender: [a caller]),), states: (), rules: ((on: "sell"),),
+    otherwise: [Refused.], reads: (), writes: (), sends: (),
+    invariants: (), verification: [A test.], paths: ())
+]
+EOF
+./scripts/design-context "$workflow_docs/design" --unit switch >"$WORK/switch.md"
+./scripts/design-context "$workflow_docs/design" --unit sale >"$WORK/sale.md"
+for line in '- `start`, from a caller' '- Writes `switches`' '- Sends `question` to billing' \
+  'Partition: One per household.' 'Reads: offers' 'States: new, asking, done' 'Initial: new' 'Ends: done' \
+  '- new -> asking: start; sends: question' \
+  '- new, asking -> done: answer [the debt is clear]; change: it is settled' \
+  'Otherwise: Refused.' 'Authored body.'; do
+  if ! grep -qxF -- "$line" "$WORK/switch.md"; then
+    echo "design-context: workflow projection lacks: $line" >&2
+    cat "$WORK/switch.md" >&2
+    exit 1
+  fi
+done
+if ! grep -qxF -- '- sell' "$WORK/sale.md" || grep -q '^States:' "$WORK/sale.md"; then
+  echo "design-context: a workflow without states projects wrongly" >&2
+  cat "$WORK/sale.md" >&2
+  exit 1
+fi
+
 echo "design-context: corpus order, maps, output, and estimate are deterministic"

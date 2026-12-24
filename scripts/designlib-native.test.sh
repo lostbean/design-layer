@@ -1320,6 +1320,101 @@ assert_invariant pseudocode-kind "has unknown step kind" \
 assert_invariant pseudocode-nested "steps[0].steps= must be an array" \
   '#pseudocode(title: "Procedure", steps: (pseudo-if([condition], "not steps"),))'
 
+# --- the workflow: one valid fixture, broken one way at a time ---------------
+# Every failing case is the SAME document with one edit, so what fails it is
+# the edit. The document compiling first is what makes that inference sound.
+WORKFLOW='#workflow(id: "wf", title: "Machine Flow", overview: [Decides.],
+  partition: [One per household.],
+  commands: ((id: "start", sender: [a caller]), (id: "answer", sender: [billing]), (id: "stop", sender: [a caller])),
+  states: ("new", "asking", "done", "refused"), initial: "new", ends: ("done", "refused"),
+  rules: (
+    (from: "new", on: "start", to: "asking", sends: ("question",)),
+    (from: "asking", on: "answer", when: "yes", change: "it is settled", to: "done"),
+    (from: "asking", on: "answer", when: "no", to: "refused"),
+    (from: ("new", "asking"), on: "stop", to: "refused"),
+  ),
+  otherwise: [Refused.], reads: ("offers",), writes: ("switches",),
+  sends: ((id: "question", to: [billing]),),
+  invariants: (), verification: [A test.], paths: ())[Authored body.]'
+STATELESS='#workflow(id: "wf", title: "Plain Flow", overview: [Decides.],
+  partition: [One per tariff.], commands: ((id: "sell", sender: [a caller]),),
+  states: (), rules: ((on: "sell", when: "new"),), otherwise: [Refused.],
+  reads: (), writes: (), sends: (), invariants: (), verification: [A test.], paths: ())'
+
+# assert_workflow_draws <name> <body> <mark>... — it compiles and each mark is
+# on the page.
+assert_workflow_draws() {
+  local name="$1" out text mark missing=""
+  fixture "$name" "$2"
+  shift 2
+  out="$(compile "$name" plain)"
+  if [ ! -f "$WORK/$name.pdf" ]; then
+    fail_line "$name: a valid workflow did not compile"
+    printf '%s\n' "$out" | head -3 | sed 's/^/       /'
+    return
+  fi
+  text="$(pdftotext "$WORK/$name.pdf" - | tr '\n' ' ')"
+  for mark in "$@"; do
+    case "$text" in
+    *"$mark"*) ;;
+    *) missing="$missing [$mark]" ;;
+    esac
+  done
+  if [ -z "$missing" ]; then
+    pass_line "$name draws its derived contract, machine, and rules"
+  else
+    fail_line "$name rendered without:$missing"
+  fi
+}
+assert_workflow_draws workflow-valid "$WORKFLOW #link(<unit-wf>)[Jump.]" \
+  "start, from a caller" "Writes switches" "Sends question to billing" \
+  "One per household." "it is settled" "Authored body." "Otherwise."
+assert_workflow_draws workflow-stateless "$STATELESS" \
+  "sell, from a caller" "One per tariff."
+
+# assert_workflow_rejects <name> <message> <old> <new> [source]
+assert_workflow_rejects() {
+  local source="${5:-$WORKFLOW}"
+  local broken="${source/"$3"/"$4"}"
+  if [ "$broken" = "$source" ]; then
+    fail_line "workflow-$1: the edit changed nothing, so the case is vacuous"
+    return
+  fi
+  assert_invariant "workflow-$1" "$2" "$broken"
+}
+assert_workflow_rejects no-id "is missing id" 'id: "wf", ' ''
+assert_workflow_rejects no-partition "is missing partition" \
+  'partition: [One per household.],' ''
+assert_workflow_rejects no-otherwise "is missing otherwise" 'otherwise: [Refused.], ' ''
+assert_workflow_rejects no-reads "is missing reads" 'reads: ("offers",), ' ''
+assert_workflow_rejects no-invariants "is missing invariants" 'invariants: (), ' ''
+assert_workflow_rejects bare-string-list "writes must be a list" '("switches",)' '("switches")'
+assert_workflow_rejects derived-interface "unknown attribute interface" \
+  'invariants: ()' 'interface: (), invariants: ()'
+assert_workflow_rejects misspelled-guard 'unknown key \"whn\"' 'when: "yes"' 'whn: "yes"'
+assert_workflow_rejects no-sender "is missing sender" ', sender: [billing]' ''
+assert_workflow_rejects unknown-command 'undeclared command \"halt\"' 'on: "stop"' 'on: "halt"'
+assert_workflow_rejects unknown-state 'undeclared state \"finished\"' 'to: "done"' 'to: "finished"'
+assert_workflow_rejects unknown-send 'undeclared send \"query\"' '("question",)' '("query",)'
+assert_workflow_rejects unknown-initial 'undeclared state \"zero\"' 'initial: "new"' 'initial: "zero"'
+assert_workflow_rejects unknown-end 'undeclared state \"over\"' 'ends: ("done"' 'ends: ("over"'
+assert_workflow_rejects unused-command 'no rule for command \"pause\"' \
+  'commands: (' 'commands: ((id: "pause", sender: [a caller]), '
+assert_workflow_rejects unused-send "no rule sends it" ', sends: ("question",)' ''
+assert_workflow_rejects duplicate-command 'declares \"start\" twice' 'id: "answer"' 'id: "start"'
+assert_workflow_rejects unguarded-pair "nothing tells apart" ', when: "no"' ''
+assert_workflow_rejects same-guard "nothing tells apart" 'when: "no"' 'when: "yes"'
+assert_workflow_rejects leaves-end "declared as an end" '("new", "asking"), on' '("new", "done"), on'
+assert_workflow_rejects unreachable 'never reaches state \"lost\"' \
+  '"done", "refused"), initial' '"done", "refused", "lost"), initial'
+assert_workflow_rejects dead-end 'no rule that leaves state \"refused\"' \
+  'ends: ("done", "refused")' 'ends: ("done",)'
+assert_workflow_rejects no-initial "is missing initial" 'initial: "new", ' ''
+assert_workflow_rejects stateless-to 'unknown key \"to\"' 'when: "new"' 'to: "x"' "$STATELESS"
+assert_workflow_rejects stateless-initial "declares no states" \
+  'states: (),' 'states: (), initial: "new",' "$STATELESS"
+assert_workflow_rejects no-rules "rules is empty" '((on: "sell", when: "new"),)' '()' "$STATELESS"
+
 assert_invariant code-block-language "language must be a non-empty string" \
   '#code-block("", "value")'
 

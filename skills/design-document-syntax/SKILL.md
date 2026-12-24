@@ -54,7 +54,7 @@ Three words are used precisely throughout:
 The split matters when reading the rest of this document: "required" almost
 always means **guideline-required** — the renderer expects it and says so, and
 your document still renders without it. The one block whose required arguments
-are machine-checked is `#unit` (§5).
+are machine-checked is `#unit` (§5), with `#workflow`, which is a unit.
 
 Every command below is a `nix run` against the design-layer flake. A host repo
 copies nothing in: the scripts, the schema, and the renderer travel together as
@@ -545,6 +545,7 @@ named agreement as one standalone full-width card.
 | Function                               | Required arguments                                   | Use it for                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | -------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `#unit`                                | all eight arguments (§5)                             | one design unit: the same required shape at every depth. **Machine-checked**: `id:`, `title:`, `overview:`, `interface:`, `invariants:`, `side-effects:`, `verification:`, and `paths:` are all required, and a missing one fails the render. The body is optional and holds any other block, including nested units                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `#workflow`                            | the unit's, less two, plus the rules (§5)            | a unit whose commands, states, and rules are declared once as data. **Machine-checked**; `interface:` and `side-effects:` are derived                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `#goal`                                | `title:`                                             | a pragmatic, practical objective. `lens:` optional                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `#no-goal`                             | `title:`                                             | an explicit exclusion. The one block whose body may be empty — write `[]`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `#principle`                           | `title:`                                             | an aspirational value guiding judgment; `lens:` optional                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
@@ -1253,6 +1254,83 @@ is listed for those files. The layer is not source and is never listed: the
 layer directory, the ADR directory, and `CONTEXT-MAP.md` and `COVERAGE.md`
 beside the layer directory. The report never changes an exit code, and it is
 skipped, with a line saying so, outside a git work tree.
+
+### `#workflow` — a unit whose rules are data
+
+A workflow decides one command at a time. Declare its commands, states, and
+rules once; the library derives the unit's interface and side effects, the
+state machine, and the rule table.
+
+```typst
+#workflow(
+  id: "tariff-switch",
+  title: "Tariff switch",
+  overview: [Moves a household to the tariff of an offer it accepted.],
+  partition: [One instance per household.],
+  commands: (
+    (id: "start", sender: [the offer workflow]),
+    (id: "grid-answered", sender: [the grid operator]),
+    (id: "withdraw", sender: [the household]),
+  ),
+  states: ("new", "asking-grid", "active", "refused", "withdrawn"),
+  initial: "new",
+  ends: ("active", "refused", "withdrawn"),
+  rules: (
+    (from: "new", on: "start", to: "asking-grid", sends: ("grid-order",)),
+    (from: "asking-grid", on: "grid-answered", when: [accepted],
+      change: [the first month is fixed], to: "active"),
+    (from: "asking-grid", on: "grid-answered", when: [refused], to: "refused"),
+    (from: ("new", "asking-grid"), on: "withdraw", to: "withdrawn"),
+  ),
+  otherwise: [The command is refused and nothing changes.],
+  reads: ("offers",),
+  writes: ("switches",),
+  sends: ((id: "grid-order", to: [the grid operator]),),
+  invariants: ([A household has at most one open switch.],),
+  verification: [`gleam test`],
+  paths: ("src/contracts",),
+)
+```
+
+`id:`, `title:`, `overview:`, `invariants:`, `verification:`, `paths:`, and the
+optional body are the unit's, under the unit's rules: the anchor is
+`unit-<id>`, `--unit <id>` selects it, and a listed directory carries its
+contract. `interface:` and `side-effects:` are refused, because they are
+derived.
+
+| Argument     | Shape                               | States                                              |
+| ------------ | ----------------------------------- | --------------------------------------------------- |
+| `partition:` | string or content                   | what one instance is keyed by                       |
+| `commands:`  | list of `(id:, sender:)`, not empty | what arrives, and from whom                         |
+| `states:`    | list of names                       | the lifecycle; `()` for a workflow that keeps none  |
+| `initial:`   | a state                             | required with states                                |
+| `ends:`      | list of states                      | the terminal states; optional                       |
+| `rules:`     | list of rule records, not empty     | what each command does                              |
+| `otherwise:` | string or content                   | what happens to a command no rule takes             |
+| `reads:`     | list of names                       | data it consults and does not change                |
+| `writes:`    | list of names                       | data it changes                                     |
+| `sends:`     | list of `(id:, to:)`                | commands, events, or requests it emits, and to whom |
+| `flow:`      | `left-to-right` or `top-to-bottom`  | the drawing's direction; optional                   |
+
+A rule is `(from:, on:, to:)` with optional `when:` (the guard), `change:`
+(what is recorded), and `sends:`. `from:` is one state or a list of them.
+Without states, a rule has neither `from:` nor `to:` and no machine is drawn.
+
+These fail the render, naming the workflow:
+
+- a rule naming an undeclared command, state, or send;
+- a command no rule takes, or a declared send no rule sends;
+- two rules for one state and command unless each has its own `when:`;
+- a rule leaving an end, a state never reached from `initial:`, or a state
+  that no rule leaves and `ends:` does not list;
+- a missing argument, a name declared twice, or an unknown key in a record.
+
+The checks prove that the declaration agrees with itself. They do not decide
+whether two different guards exclude each other, and they do not read code.
+
+The drawing names commands only, because guards on arcs shrink it until
+nothing can be read. The table and the Markdown projection carry the guards,
+changes, and sends.
 
 ### `#behavior` — the conditional rule
 

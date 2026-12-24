@@ -56,6 +56,7 @@
 //   formula.typ    display equations with notation and citation furniture
 //   pseudocode.typ implementation-neutral procedures with structured control flow
 //   unit.typ       the design unit: one required contract at every depth
+//   workflow.typ   a unit whose commands, states, and rules are declared once
 #import "schema.typ": *
 #import "semantic.typ": *
 #import "tokens.typ": *
@@ -75,3 +76,4 @@
 #import "formula.typ": *
 #import "pseudocode.typ": *
 #import "unit.typ": *
+#import "workflow.typ": *

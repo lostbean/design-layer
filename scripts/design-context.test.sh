@@ -1268,17 +1268,23 @@ cat >"$workflow_docs/design/design.typ" <<'EOT'
         refers: ((to: "orders", cardinality: "n : 1", on: ("branch", "order"), by: "foreign-key"),))),
     shared-rules: ((rule: [An order has lines.], over: ("orders",), enforcement: "mechanism", by: [a check]),),
     workflows: (workflow(id: "order", title: "Order", overview: [Takes an order.], key: (under: ("branch", "order")),
-      commands: ((id: "place", from: "buyer"),), states: (), rules: ((on: "place", react: ("placed",)),),
-      refusals: (), facts: (), saves: ("orders", "lines"), effects: ((announce: "placed", key: [branch]),),
-      invariants: (), verification: [A test.], paths: ()),),
+      commands: ((id: "place", from: "buyer"),), states: (), rules: ((on: "place", react: ("placed", "due")),),
+      refusals: (), facts: (), saves: ("orders", "lines"),
+      effects: ((announce: "placed", key: [branch]), (arm: "due", command: "collect", to: "bill", due: [in a week])),
+      invariants: (), verification: [A test.], paths: ()),
+      workflow(id: "bill", title: "Bill", overview: [Collects.], key: (at: "branch"),
+      commands: ((id: "collect", from: "order"),), states: (), rules: ((on: "collect"),),
+      refusals: (), facts: ("orders",), saves: (), effects: (),
+      invariants: (), verification: [A test.], paths: ())),
     verification: [A test.], paths: ())
 ]
 EOT
 ./scripts/design-context "$workflow_docs/design" --unit shop >"$WORK/shop.md"
 for line in '**Root.** branch' '- `order` takes `place`, from buyer' '- `order` announces `placed`, keyed by branch' \
   '- An order has lines. Over orders, held by mechanism: a check' \
-  '| order | under branch / order | place from buyer | event placed |' \
-  '| orders | branch, order | The order | order | — |' \
+  '| order | under branch / order | place from buyer | event placed; deadline due, collect to bill |' \
+  '- Arms the deadline `due`, which sends `collect` to bill: in a week' \
+  '| orders | branch, order | The order | order | bill |' \
   '| lines | n to 1 | orders | branch, order | foreign key |'; do
   if ! grep -qxF -- "$line" "$WORK/shop.md"; then
     echo "design-context: bounded context projection lacks: $line" >&2

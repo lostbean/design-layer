@@ -259,12 +259,16 @@
 
 // What a workflow may ask for once a change is saved, by the word that asks:
 //   send      a command, to a workflow of the same context
-//   arm       a deadline, which sends the workflow one of its own commands
+//   arm       a deadline, which sends a command once it is due: to the workflow
+//             itself, or to another one of the context when `to` names it. It
+//             may send one of several, and which one is said by a list
 //   publish   a message, to an outlet outside the context
 //   announce  an event, to whoever listens
 #let _WF-EFFECTS = (
   send: ("to",), arm: ("command", "due"), publish: ("to",), announce: ("key",),
 )
+
+#let _WF-EFFECT-OPTIONS = (arm: ("to",))
 
 #let _wf-effect(id, where, value) = {
   let kinds = if type(value) == dictionary {
@@ -275,24 +279,41 @@
       + "(publish, to), or (announce, key), got " + repr(value))
   }
   let kind = kinds.first()
-  _wf-record(id, where, value, (kind,) + _WF-EFFECTS.at(kind))
+  _wf-record(id, where, value, (kind,) + _WF-EFFECTS.at(kind),
+    optional: _WF-EFFECT-OPTIONS.at(kind, default: ()))
   for field in ("due", "key") {
     if field in value and not _wf-text(value.at(field)) {
       _wf-fail(id, where + "." + field + " is empty")
     }
   }
   if "to" in value { _wf-check-party(id, where + ".to", value.to) }
+  // A deadline is one thing that is pending, so it has one receiver.
+  if kind == "arm" and "to" in value and not _wf-name(value.to) {
+    _wf-fail(id, where + ".to must name one workflow, got " + repr(value.to))
+  }
+  let commands = ()
+  if kind == "arm" {
+    commands = if type(value.command) == array { value.command } else { (value.command,) }
+    _wf-list(id, where + ".command", commands, empty: false)
+    _wf-unique(id, where + ".command", commands)
+  }
   (
-    kind: kind, id: value.at(kind), to: value.at("to", default: none),
-    command: value.at("command", default: none),
+    kind: kind, id: value.at(kind), commands: commands,
+    to: value.at("to", default: if kind == "arm" { id }),
     note: value.at("due", default: value.at("key", default: none)),
   )
 }
 
-#let _wf-effect-text(e) = {
+// A deadline of a workflow for itself stays inside it. One for another workflow
+// leaves it, as a send does, only later.
+#let _wf-own-deadline(id, e) = e.kind == "arm" and e.to == id
+
+#let _wf-armed(e) = e.commands.map(c => _sheet-id(c)).join(_sheet-quiet[ or ])
+
+#let _wf-effect-text(id, e) = {
   let name = raw(e.id)
   if e.kind == "send" [Sends #name to #_wf-party-text(e.to)]
-  else if e.kind == "arm" [Arms the deadline #name, which sends #raw(e.command): #e.note]
+  else if e.kind == "arm" [Arms the deadline #name, which sends #e.commands.map(raw).join([ or ])#if e.to != id [ to #e.to]: #e.note]
   else if e.kind == "publish" [Publishes #name to #_wf-party-text(e.to)]
   else [Announces the event #name, keyed by #e.note]
 }
@@ -300,6 +321,7 @@
 // What stands beside an effect that leaves, on a sheet.
 #let _wf-effect-note(e) = {
   if e.kind == "announce" [by #e.note]
+  else if e.kind == "arm" [sends #_wf-armed(e) to #e.to \ #_sheet-quiet(e.note)]
   else [to #_wf-party-text(e.to)]
 }
 
@@ -373,13 +395,13 @@
 
 #let _wf-sheet(id, key, overview, commands, states, initial, ends, rules,
   refusals, facts, saves, effects, invariants, verification, flow) = paths => {
-  let timed = effects.filter(e => e.kind == "arm")
+  let timed = effects.filter(e => _wf-own-deadline(id, e))
   let kept(label, body) = (_sheet-label(label), body)
   _sheet-masthead("workflow",
     [#_wf-key-shown(key) #_sheet-quiet[· #_wf-key-means(key)]], id, overview)
   _sheet-crossing(([Commands], [Loads and saves], [Asks for]), ((
     _sheet-in(commands.filter(c => (
-      timed.all(e => e.command != c.id) or _wf-parties(c.from) != (id,)
+      timed.all(e => c.id not in e.commands) or _wf-parties(c.from) != (id,)
     )).map(c => (c.id, {
       [from #_wf-party-text(c.from)]
       if "answer" in c [ \ answers #c.answer]
@@ -389,16 +411,16 @@
       ..kept([State], if saves.len() == 0 { _sheet-quiet[none] } else { _sheet-ids(saves) }),
       ..kept([Facts], if facts.len() == 0 { _sheet-quiet[none] } else { _sheet-ids(facts) }),
       ..timed.map(e => kept([Deadline],
-        [#e.id #_sheet-quiet[sends] #_sheet-id(e.command) \ #_sheet-quiet(e.note)],
+        [#e.id #_sheet-quiet[sends] #_wf-armed(e) \ #_sheet-quiet(e.note)],
       )).join(),
     ),
     // What stays in the context and what leaves it are told apart by the word.
-    if effects.all(e => e.kind == "arm") {
+    if effects.len() == timed.len() {
       pad(left: 17pt, _sheet-quiet[nothing])
     } else { _sheet-out((
-      ("send", [Sends]), ("publish", [Publishes, outside]), ("announce", [Announces]),
+      ("send", [Sends]), ("arm", [Sends when due]), ("publish", [Publishes, outside]), ("announce", [Announces]),
     ).map(((kind, label)) => {
-      let of-kind = effects.filter(e => e.kind == kind)
+      let of-kind = effects.filter(e => e.kind == kind and e not in timed)
       if of-kind.len() == 0 { () } else {
         (label,) + of-kind.map(e => (e.id, _wf-effect-note(e)))
       }
@@ -482,12 +504,16 @@
         + "is only loaded, and what a workflow saves is its own state")
     }
   }
-  for e in effects.filter(e => e.kind == "arm") {
-    _wf-declared(id, "deadline " + repr(e.id), "command", e.command, command-ids)
-    let from = _wf-parties(commands.find(c => c.id == e.command).from)
-    if from == none or id not in from {
-      _wf-fail(id, "arms deadline " + repr(e.id) + ", and command "
-        + repr(e.command) + " does not name " + repr(id) + " in from")
+  // What another workflow takes is that workflow's to state. A bounded context
+  // compares the two.
+  for e in effects.filter(e => _wf-own-deadline(id, e)) {
+    for name in e.commands {
+      _wf-declared(id, "deadline " + repr(e.id), "command", name, command-ids)
+      let from = _wf-parties(commands.find(c => c.id == name).from)
+      if from == none or id not in from {
+        _wf-fail(id, "arms deadline " + repr(e.id) + ", and command "
+          + repr(name) + " does not name " + repr(id) + " in from")
+      }
     }
   }
   let rules = _wf-rules(id, rules, command-ids, states, ends, effect-ids)
@@ -522,7 +548,7 @@
     facts: facts, saves: saves,
     commands: commands.map(c => (id: c.id, parties: _wf-parties(c.from))),
     effects: effects.map(e => e + (
-      parties: if e.kind == "arm" { (id,) } else if e.to == none { () } else {
+      parties: if e.to == none { () } else {
         _wf-parties(e.to)
       },
     )),
@@ -543,7 +569,7 @@
     interface: commands.map(c => [#raw(c.id), from #_wf-party-text(c.from)#if "answer" in c [; answers #c.answer]]),
     invariants: invariants,
     side-effects: (
-      saves.map(name => [Saves #raw(name)]) + effects.map(_wf-effect-text)
+      saves.map(name => [Saves #raw(name)]) + effects.map(e => _wf-effect-text(id, e))
     ),
     verification: verification, paths: paths,
     ..if body != none { (body,) },

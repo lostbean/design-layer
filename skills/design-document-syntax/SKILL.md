@@ -1329,7 +1329,9 @@ An effect is one of:
 - `(send: "start", to: "switch")`: a command to a workflow of the same context;
 - `(arm: "offer expires", command: "expire", due: [after 14 days])`: a deadline,
   which sends the workflow one of its own commands. That command names the
-  workflow in `from:`;
+  workflow in `from:`. With `to: "collection"` the deadline sends a command of
+  that other workflow of the same context instead. A deadline that sends one of
+  several lists them: `command: ("remind", "mark-overdue")`;
 - `(publish: "grid-order", to: "grid")`: a message to an outlet outside;
 - `(announce: "tariff-started", key: [household])`: an event, to whoever listens.
 
@@ -1413,7 +1415,7 @@ of each message agree. It is spelled out because `context` is a Typst keyword.
   Write the calls in `design.typ`, where the gate reads unit anchors.
 
 Inside a bounded context, `from:` and `to:` are ids: another workflow, someone
-outside, or the workflow itself for a deadline. Use a list for several:
+outside, or the workflow itself for a deadline of its own. Use a list for several:
 `from: ("grid", "clerk")`.
 
 The page draws the workflows in bands by key, from the root outward. What arrives

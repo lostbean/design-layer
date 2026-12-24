@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A workflow's deadline may send its command to another workflow of the same
+  context: `(arm: "due", command: "collect", to: "collection", due: [..])`.
+  Without `to` it is the workflow's own, as before. A bounded context compares
+  both ends as it does for a send, and the page shows it leaving the workflow.
+  `command` takes a list when one deadline sends one of several commands.
 - Added the `#workflow` block: a design unit whose key, commands, states, rules,
   refusals, and effects are declared once as data. The key says how its instances
   stand to the root of the context: `at` it, `under` it, or `apart`. The unit's

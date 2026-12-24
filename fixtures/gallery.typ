@@ -332,9 +332,10 @@
         (id: "post", role: [Delivers reminders.]),
       ),
       data: (
-        (id: "copies", key: [branch, copy], holds: [Whether it can be lent]),
-        (id: "loans", key: [branch, copy], holds: [The reader and the due day],
-          refers: ("copies",)),
+        (id: "copies", key: ("branch", "copy"), holds: [Whether it can be lent]),
+        (id: "loans", key: ("branch", "copy"), holds: [The reader and the due day],
+          refers: ((to: "copies", cardinality: "0..1 : 1",
+            on: ("branch", "copy"), by: "foreign-key"),)),
       ),
       shared-rules: (
         (rule: [A withdrawn copy is not on loan.], over: ("copies", "loans"),

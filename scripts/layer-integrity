@@ -1502,8 +1502,13 @@ SCAFFOLD_RE = re.compile(r"[\[\]()<>,]+")
 # A run holding nothing but quoted names: `("offers", "switches")`. Two workflows
 # that write the same data each list it, and a list of ids states no claim. ONLY
 # a run that is entirely names is exempt; one word of prose beside them and the
-# whole run counts as it is written.
-NAME_LIST_RE = re.compile(r'"[a-z0-9]+(?:-[a-z0-9]+)*"(?: "[a-z0-9]+(?:-[a-z0-9]+)*")*')
+# whole run counts as it is written. A name may join two, as `"number = switch"`
+# does, and a relation's cardinality is a value and not a word: two tables that
+# refer to a third in the same way repeat neither.
+_NAME = r"[a-z0-9]+(?:[-_][a-z0-9]+)*"
+_NAME_ITEM = rf'"{_NAME}(?: = {_NAME})?"'
+NAME_LIST_RE = re.compile(rf"{_NAME_ITEM}(?: {_NAME_ITEM})*")
+CARDINALITY_RE = re.compile(r'"(?:0\.\.)?[1n] : (?:0\.\.)?[1n]"')
 TITLE_ARG_RE = re.compile(r'^title\s*:\s*"(?:[^"\\]|\\.)*",?$')
 
 
@@ -1530,6 +1535,8 @@ def prose_of(line: str) -> str:
     t = CITE_BLOCK_RE.sub(" ", t)
     t = CITE_CALL_RE.sub(" ", t)
     t = CALL_HEAD_RE.sub(" ", t)
+    # Before the named arguments: `n :` inside a cardinality reads like one.
+    t = CARDINALITY_RE.sub(" ", t)
     t = NAMED_ARG_RE.sub(" ", t)
     t = SCAFFOLD_RE.sub(" ", t)
     t = re.sub(r"\s+", " ", t).strip()

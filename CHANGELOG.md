@@ -17,10 +17,13 @@
   It declares the root, who is outside, the data, and the shared rules. It
   checks each workflow's key against the root and compares both ends of every
   message. The page lists the workflows by key, between what arrives from outside
-  and what leaves.
+  and what leaves. Data that states how it joins is drawn as a graph: each
+  table with its key, the cardinality at both ends of each relation, and whether
+  a foreign key or only a query keeps it. A cardinality the keys contradict fails
+  the render.
 - `layer-integrity` no longer reports a repeated list of quoted names, such as
-  `("offers", "switches")`, as duplicate prose. A list beside prose still
-  counts.
+  `("offers", "switches")`, as duplicate prose, nor a repeated relation between
+  data. Either one beside prose still counts.
 
 - The checks no longer take the repository from an inherited git
   environment. A commit hook exports `GIT_DIR` and `GIT_INDEX_FILE` without

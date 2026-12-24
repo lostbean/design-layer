@@ -376,8 +376,9 @@ themselves:
     (id: "post", role: [Delivers reminders.]),
   ),
   data: (
-    (id: "loans", key: [branch, copy], holds: [The reader and the due day]),
-    (id: "members", key: [branch, reader], holds: [Who may borrow]),
+    (id: "loans", key: ("branch", "copy"), holds: [The reader and the due day],
+      refers: ((to: "members", cardinality: "0..n : 1", on: ("branch", "reader"), by: "foreign-key"),)),
+    (id: "members", key: ("branch", "reader"), holds: [Who may borrow]),
   ),
   shared-rules: (),
   workflows: (loan,),
@@ -391,6 +392,11 @@ ends of a message are compared: sending a command nobody takes, or expecting one
 nobody sends, fails the render. So does a workflow keyed by another root. The page
 lists the workflows by key, from the root outward, between what arrives and what
 leaves.
+
+When the data is relational, `refers:` states how it joins: the cardinality, the
+columns, and whether a foreign key or only a query keeps it. The page then draws
+the data model as a graph of tables and keys, never of every column. A cardinality
+the keys contradict fails the render.
 
 ### Diagram node tints
 

@@ -1376,9 +1376,10 @@ of each message agree. It is spelled out because `context` is a Typst keyword.
     (id: "post", role: [Delivers reminders.]),
   ),
   data: (
-    (id: "copies", key: [branch, copy], holds: [Whether it can be lent]),
-    (id: "loans", key: [branch, copy], holds: [The reader and the due day],
-      refers: ("copies",)),
+    (id: "copies", key: ("branch", "copy"), holds: [Whether it can be lent]),
+    (id: "loans", key: ("branch", "copy"), holds: [The reader and the due day],
+      refers: ((to: "copies", cardinality: "0..1 : 1",
+        on: ("branch", "copy"), by: "foreign-key"),)),
   ),
   shared-rules: (
     (rule: [A withdrawn copy is not on loan.], over: ("copies", "loans"),
@@ -1394,8 +1395,17 @@ of each message agree. It is spelled out because `context` is a Typst keyword.
   without one; then every workflow is keyed `apart`.
 - `outside:` is everyone the context hears from or publishes to: people, systems,
   other contexts.
-- `data:` names what the context stores. `refers:` is optional. Add `#entity`
-  blocks in the body when attributes need their own explanation.
+- `data:` names what the context stores. `key:` lists the names that identify
+  one row, the root first. Never list every column; add `#entity` blocks in the
+  body when attributes need their own explanation.
+- `refers:` is optional, and is how relational data joins. Each relation is
+  written on the data that holds the reference: `to:` the other data,
+  `cardinality:` as on `#relates` (`<this> : <other>` over `1`, `0..1`, `n`,
+  `0..n`), `on:` the names that join them (`"number = switch"` when they
+  differ), and `by:` either `"foreign-key"` or `"query"` for a join that only
+  queries make. With at least one relation the page draws the data as a graph,
+  with the data keyed by the root in one frame. Leave it out when the storage is
+  not relational.
 - `shared-rules:` is what every workflow saving the data in `over:` must keep.
   `enforcement:` takes the same values as on `#invariant`, and `by:` names what
   holds it.
@@ -1417,6 +1427,8 @@ These fail the render:
 - a command said to come from a workflow that does not send it;
 - a `send` to someone outside, or a `publish` to a workflow inside;
 - an undeclared party or data name, or one declared and never used;
+- a cardinality the keys contradict: `n` on a side whose whole key is joined, or
+  on the side a foreign key refers to;
 - an entry of `workflows:` that is not a workflow, or a workflow in the body.
 
 Data that two workflows save with no shared rule over it is a **guideline**.

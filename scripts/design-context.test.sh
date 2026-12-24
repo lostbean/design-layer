@@ -1263,11 +1263,13 @@ cat >"$workflow_docs/design/design.typ" <<'EOT'
 #let body = [
   #bounded-context(id: "shop", title: "Shop", overview: [Sells.], root: "branch",
     outside: ((id: "buyer", role: [Buys.]),),
-    data: ((id: "orders", key: [branch, order], holds: [The lines]),),
+    data: ((id: "orders", key: ("branch", "order"), holds: [The order]),
+      (id: "lines", key: ("branch", "order", "line"), holds: [What is ordered],
+        refers: ((to: "orders", cardinality: "n : 1", on: ("branch", "order"), by: "foreign-key"),))),
     shared-rules: ((rule: [An order has lines.], over: ("orders",), enforcement: "mechanism", by: [a check]),),
     workflows: (workflow(id: "order", title: "Order", overview: [Takes an order.], key: (under: ("branch", "order")),
       commands: ((id: "place", from: "buyer"),), states: (), rules: ((on: "place", react: ("placed",)),),
-      refusals: (), facts: (), saves: ("orders",), effects: ((announce: "placed", key: [branch]),),
+      refusals: (), facts: (), saves: ("orders", "lines"), effects: ((announce: "placed", key: [branch]),),
       invariants: (), verification: [A test.], paths: ()),),
     verification: [A test.], paths: ())
 ]
@@ -1276,7 +1278,8 @@ EOT
 for line in '**Root.** branch' '- `order` takes `place`, from buyer' '- `order` announces `placed`, keyed by branch' \
   '- An order has lines. Over orders, held by mechanism: a check' \
   '| order | under branch / order | place from buyer | event placed |' \
-  '| orders | branch, order | The lines | order | — |'; do
+  '| orders | branch, order | The order | order | — |' \
+  '| lines | n to 1 | orders | branch, order | foreign key |'; do
   if ! grep -qxF -- "$line" "$WORK/shop.md"; then
     echo "design-context: bounded context projection lacks: $line" >&2
     cat "$WORK/shop.md" >&2

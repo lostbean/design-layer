@@ -28,6 +28,7 @@
 #import "semantic.typ": *
 #import "visuals.typ": md-table
 #import "sheet.typ": *
+#import "census.typ": CARDINALITY
 #import "unit.typ": _unit-with
 #import "workflow.typ": (
   _WF-KEYS, _wf-key-means, _wf-key-shown, _wf-list, _wf-name,
@@ -206,9 +207,83 @@
   ), rows)
 }
 
-#let _bc-holds(d) = {
-  let refers = d.at("refers", default: ())
-  if refers.len() == 0 [#d.holds] else [#d.holds. Refers to #refers.join(", ")]
+// ---- how the data joins -------------------------------------------------
+//
+// A context stored in relational tables says how they relate: at the level of
+// keys and joins, never of every column. A relation is written on the data
+// that holds the reference.
+//
+// THE KEYS ALREADY SAY PART OF IT, so a stated cardinality is compared with
+// them. A join over all of a key finds at most one row on that side, and a
+// foreign key always finds at most one row of what it refers to. A `n` on such
+// a side is a contradiction and not a matter of style.
+#let _BC-JOINS = ("foreign-key", "query")
+
+// "number = switch" joins two names; "tariff" is the same name on both sides.
+#let _bc-join-names(on) = {
+  let sides = on.split("=").map(s => s.trim())
+  (sides.first(), sides.last())
+}
+
+#let _bc-relations(id, data) = {
+  let ids = data.map(d => d.id)
+  let relations = ()
+  for d in data {
+    let where = "data " + repr(d.id) + " refers"
+    let refers = d.at("refers", default: ())
+    _wf-list(id, where, refers, kind: "bounded-context")
+    for (i, r) in refers.enumerate() {
+      let where = where + "[" + str(i) + "]"
+      _wf-record(id, where, r, ("to", "cardinality", "on", "by"),
+        kind: "bounded-context")
+      _bc-known(id, where, "data", r.to, ids)
+      if r.by not in _BC-JOINS {
+        _bc-fail(id, where + ".by is " + repr(r.by) + " — expected "
+          + "\"foreign-key\" when the database keeps it, or \"query\" when "
+          + "only a join does")
+      }
+      let sides = if type(r.cardinality) == str {
+        r.cardinality.split(":").map(s => s.trim())
+      } else { () }
+      if sides.len() != 2 or sides.any(s => s not in CARDINALITY) {
+        _bc-fail(id, where + ".cardinality is " + repr(r.cardinality)
+          + " — expected \"<this> : <other>\" with each side one of "
+          + CARDINALITY.join(", "))
+      }
+      _wf-list(id, where + ".on", r.on, empty: false, kind: "bounded-context")
+      _wf-unique(id, where + ".on", r.on, kind: "bounded-context")
+      let names = r.on.map(_bc-join-names)
+      if names.flatten().any(n => n == "") or r.on.any(n => n.split("=").len() > 2) {
+        _bc-fail(id, where + ".on is " + repr(r.on) + " — expected names such "
+          + "as \"tariff\", or \"number = switch\" when they differ")
+      }
+      let (here, there) = sides
+      let other = data.find(o => o.id == r.to)
+      let many(side) = side in ("n", "0..n")
+      if many(here) and d.key.all(k => k in names.map(n => n.first())) {
+        _bc-fail(id, where + " joins over the whole key of " + repr(d.id)
+          + ", so at most one of it stands there, and cardinality says "
+          + repr(here))
+      }
+      if many(there) and other.key.all(k => k in names.map(n => n.last())) {
+        _bc-fail(id, where + " joins over the whole key of " + repr(r.to)
+          + ", so at most one of it stands there, and cardinality says "
+          + repr(there))
+      }
+      if many(there) and r.by == "foreign-key" {
+        _bc-fail(id, where + " is a foreign key, which refers to at most one "
+          + repr(r.to) + ", and cardinality says " + repr(there))
+      }
+      let relation = (
+        from: d.id, to: r.to, here: here, there: there, on: r.on, by: r.by,
+      )
+      if relations.any(o => (o.from, o.to, o.on) == (d.id, r.to, r.on)) {
+        _bc-fail(id, where + " repeats a relation to " + repr(r.to))
+      }
+      relations.push(relation)
+    }
+  }
+  relations
 }
 
 #let bounded-context(
@@ -266,19 +341,13 @@
   for (i, d) in data.enumerate() {
     let where = "data[" + str(i) + "]"
     record(where, d, ("id", "key", "holds"), optional: ("refers",))
-    for key in ("key", "holds") {
-      if not _wf-text(d.at(key)) { _bc-fail(id, where + "." + key + " is empty") }
-    }
+    list(where + ".key", d.key, empty: false)
+    unique(where + ".key", d.key)
+    if not _wf-text(d.holds) { _bc-fail(id, where + ".holds is empty") }
   }
   let data-ids = data.map(d => d.id)
   unique("data", data-ids)
-  for d in data {
-    let refers = d.at("refers", default: ())
-    list("data " + repr(d.id) + " refers", refers)
-    for name in refers {
-      _bc-known(id, "data " + repr(d.id) + " refers", "data", name, data-ids)
-    }
-  }
+  let relations = _bc-relations(id, data)
   for w in flows {
     for name in w.facts {
       _bc-known(id, "workflow " + repr(w.id) + " facts", "data", name, data-ids)
@@ -339,8 +408,15 @@
     if data.len() > 0 {
       md-table(5, ([Data], [Key], [Holds], [Saved by], [Loaded as a fact by])
         + data.map(d => (
-          d.id, [#d.key], _bc-holds(d),
+          d.id, d.key.join(", "), [#d.holds],
           _bc-or-dash(savers(d.id)), _bc-or-dash(readers(d.id)),
+        )).flatten())
+    }
+    if relations.len() > 0 {
+      md-table(5, ([Relation], [Cardinality], [To], [Joined on], [Kept by])
+        + relations.map(r => (
+          r.from, r.here + " to " + r.there, r.to, r.on.join(", "),
+          if r.by == "query" [queries only] else [foreign key],
         )).flatten())
     }
   }
@@ -354,12 +430,15 @@
       ))))
     }
     if data.len() > 0 {
-      _sheet-part([Data], _sheet-table((2.1cm, 2.9cm, 1fr, 2.7cm, 3cm), (
+      _sheet-part([Data], if relations.len() > 0 {
+        _sheet-relations(root, data, relations)
+      })
+      _sheet-table((2.1cm, 2.9cm, 1fr, 2.7cm, 3cm), (
         [Name], [Key], [Holds], [Saved by], [Loaded as a fact by],
       ), data.map(d => (
-        _sheet-id(d.id), d.key, _bc-holds(d), _bc-or-dash(savers(d.id)),
+        _sheet-id(d.id), d.key.join(", "), d.holds, _bc-or-dash(savers(d.id)),
         _bc-or-dash(readers(d.id)),
-      ))))
+      )))
     }
     if shared-rules.len() > 0 {
       _sheet-part([Shared rules], _sheet-table((1fr, 3.4cm, 5.6cm), (

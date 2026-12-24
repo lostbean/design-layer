@@ -50,7 +50,7 @@
     [#_pill(role, _INSIDE) #h(4pt) #text(size: RENDERER-BODY, key)],
     _sheet-id(id, fill: MUTED),
   ))
-  block(width: 88%, above: 0pt, below: 12pt, overview)
+  block(width: 88%, above: 0pt, below: 12pt, sticky: true, overview)
 }
 
 // ---- crossing the boundary ----------------------------------------------
@@ -161,16 +161,43 @@
   text(size: RENDERER-COMPACT, fill: _STATE.darken(22%), weight: "semibold", name),
 )
 
-// ---- the states, drawn --------------------------------------------------
-//
-// Boxes and not circles: a circle grows with the square of its name, and a
-// workflow's states have names. A rule that stays where it is is written in
-// the rules and not drawn, because a loop says nothing about where a workflow
-// can go. `flow` is auto: whichever direction needs less shrinking.
+// ---- drawings a solver lays out -----------------------------------------
+
+#let _sheet-quote(s) = {
+  "\"" + str(s).replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+}
+
+// `source` takes a rank direction. `flow` is auto: whichever direction needs
+// less shrinking. A drawing is never stretched past its natural size.
+#let _sheet-solved(source, flow: auto, labels: (:), clusters: (:)) = layout(size => {
+  let draw(src, ..args) = dot-render(
+    src, math-mode: "text", labels: labels, clusters: clusters, ..args,
+  )
+  let fit(rank) = {
+    let src = source(rank)
+    let natural = measure(draw(src))
+    (src: src, width: natural.width, scale: calc.min(
+      1, size.width / natural.width, 15cm / natural.height,
+    ))
+  }
+  let best = if flow == "top-to-bottom" { fit("TB") } else { fit("LR") }
+  if flow == auto and best.scale < 0.95 {
+    let other = fit("TB")
+    if other.scale > best.scale { best = other }
+  }
+  block(width: 100%, breakable: false, align(center,
+    draw(best.src, width: best.width * best.scale),
+  ))
+})
+
+// THE STATES. Boxes and not circles: a circle grows with the square of its
+// name, and a workflow's states have names. A rule that stays where it is is
+// written in the rules and not drawn, because a loop says nothing about where
+// a workflow can go.
 #let _sheet-states(states, initial, ends, arcs, flow) = {
-  let quote(s) = "\"" + str(s).replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+  let quote = _sheet-quote
   let ink = quote(_STATE.to-hex())
-  let source(rank) = (
+  _sheet-solved(flow: flow, rank => (
     "digraph {\n rankdir=" + rank + ";\n"
     + " graph [nodesep=0.14, ranksep=0.34];\n"
     + " node [shape=box, style=\"rounded,filled\", fontname=\"Libertinus Serif\","
@@ -185,22 +212,95 @@
     + arcs.map(((from, to, on)) => " " + quote(from) + " -> " + quote(to)
       + " [label=" + quote(on) + "];\n").join(default: "")
     + states.map(s => " " + quote(s) + ";\n").join(default: "") + "}"
-  )
-  layout(size => {
-    let fit(rank) = {
-      let src = source(rank)
-      let natural = measure(dot-render(src, math-mode: "text"))
-      (src: src, width: natural.width, scale: calc.min(
-        1, size.width / natural.width, 15cm / natural.height,
-      ))
+  ))
+}
+
+// THE DATA AND HOW IT JOINS. Each end of a line carries the usual relational
+// mark for how many rows stand there, and the marks a drawing uses are named
+// under it, so nobody has to know them already. A solid line is a foreign key.
+// A dashed one is a join that only queries make, and nothing in the database
+// keeps it true. The frame holds the data whose key begins with the root.
+//
+// A line runs from the data referred to, so what others depend on comes first.
+#let _SHEET-ENDS = (
+  "1": ("teetee", "exactly one"),
+  "0..1": ("teeodot", "one or none"),
+  "n": ("crowtee", "one or more"),
+  "0..n": ("crowodot", "any number"),
+)
+
+#let _sheet-end-mark(end) = {
+  let pen = 0.8pt + MUTED
+  let many = end in ("n", "0..n")
+  box(width: 22pt, height: 7pt, baseline: 1pt, {
+    place(line(start: (0pt, 3.5pt), end: (22pt, 3.5pt), stroke: pen))
+    if many {
+      place(line(start: (15pt, 3.5pt), end: (22pt, 0pt), stroke: pen))
+      place(line(start: (15pt, 3.5pt), end: (22pt, 7pt), stroke: pen))
+    } else {
+      place(line(start: (18pt, 0pt), end: (18pt, 7pt), stroke: pen))
     }
-    let best = if flow == "top-to-bottom" { fit("TB") } else { fit("LR") }
-    if flow == auto and best.scale < 0.95 {
-      let other = fit("TB")
-      if other.scale > best.scale { best = other }
+    if end.starts-with("0") {
+      place(dx: if many { 10pt } else { 12pt }, dy: 1pt,
+        circle(radius: 2.5pt, fill: PAPER, stroke: pen))
+    } else {
+      place(line(start: (14pt, 0pt), end: (14pt, 7pt), stroke: pen))
     }
-    block(width: 100%, breakable: false, align(center, dot-render(
-      best.src, width: best.width * best.scale, math-mode: "text",
-    )))
   })
+}
+#let _sheet-line-mark(dash) = box(width: 22pt, height: 7pt, baseline: 1pt,
+  place(line(start: (0pt, 3.5pt), end: (22pt, 3.5pt),
+    stroke: (paint: MUTED, thickness: 0.8pt, dash: dash))))
+
+#let _sheet-relations(root, data, relations) = {
+  let quote = _sheet-quote
+  let rooted = data.filter(d => root != none and d.key.first() == root)
+  let nodes(items) = items.map(d => " " + quote(d.id) + ";\n").join(default: "")
+  let source(rank) = (
+    "digraph {\n rankdir=" + rank + ";\n"
+    + " graph [nodesep=0.3, ranksep=0.75];\n"
+    + " node [shape=box, style=\"rounded,filled\", margin=\"0.1,0.06\","
+    + " height=0.3, color=" + quote(MUTED.to-hex())
+    + ", fillcolor=" + quote(PAPER.to-hex()) + ", penwidth=0.8];\n"
+    + " edge [dir=both, fontname=\"Libertinus Serif\", fontsize=8.5,"
+    + " arrowsize=0.75, penwidth=0.8, color=" + quote(MUTED.to-hex())
+    + ", fontcolor=" + quote(INK.to-hex()) + "];\n"
+    + if rooted.len() > 0 {
+      (" subgraph cluster_root {\n label=\"root\"; labeljust=l; margin=11;"
+        + " style=\"rounded,filled\"; penwidth=0.9; color="
+        + quote(_INSIDE.to-hex()) + "; fillcolor="
+        + quote(_INSIDE.lighten(94%).to-hex()) + ";\n" + nodes(rooted) + " }\n")
+    } else { "" }
+    + nodes(data.filter(d => d not in rooted))
+    + relations.map(r => " " + quote(r.to) + " -> " + quote(r.from)
+      + " [label=" + quote(r.on.join(", "))
+      + ", arrowtail=" + _SHEET-ENDS.at(r.there).first()
+      + ", arrowhead=" + _SHEET-ENDS.at(r.here).first()
+      + if r.by == "query" { ", style=dashed" } else { "" }
+      + "];\n").join(default: "")
+    + "}"
+  )
+  let labels = (:)
+  for d in data {
+    labels.insert(d.id, align(center, {
+      set par(leading: 0.5em, justify: false)
+      _sheet-id(d.id)
+      linebreak()
+      text(size: 7.4pt, fill: MUTED, d.key.join(", "))
+    }))
+  }
+  _sheet-solved(source, labels: labels, clusters: if rooted.len() > 0 {
+    (cluster_root: text(size: RENDERER-COMPACT, fill: _INSIDE.darken(25%))[
+      keyed by *#root*
+    ])
+  } else { (:) })
+  let used = relations.map(r => (r.here, r.there)).flatten()
+  let lines = relations.map(r => r.by)
+  let marks = _SHEET-ENDS.pairs().filter(((end, _)) => end in used)
+    .map(((end, names)) => [#_sheet-end-mark(end) #names.last()])
+  if "foreign-key" in lines { marks.push[#_sheet-line-mark(none) foreign key] }
+  if "query" in lines { marks.push[#_sheet-line-mark("dashed") joined by queries only] }
+  block(width: 100%, above: 6pt, below: 11pt, align(center, text(
+    size: RENDERER-COMPACT, fill: MUTED, marks.map(box).join(h(13pt)),
+  )))
 }

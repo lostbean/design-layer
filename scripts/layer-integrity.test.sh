@@ -842,6 +842,24 @@ cat >>"$SO3/docs/design/design.typ" <<'EOF'
 EOF
 assert_exit 0 "a repeated list of names is not duplicate prose" -- "$CHECK" "$SO3"
 assert_not_contains "duplicate prose" "no duplicate reported for a repeated name list"
+SO5="$TMP/o5"
+build_single "$SO5"
+cat >>"$SO5/docs/design/design.typ" <<'EOT'
+#let one = (
+  refers: ((to: "tariffs", cardinality: "0..n : 1", on: ("house_id", "number = switch"), by: "foreign-key"),),
+  refers: ((to: "tariffs", cardinality: "0..n : 1", on: ("house_id", "number = switch"), by: "foreign-key"),),
+)
+EOT
+assert_exit 0 "two tables may refer to a third in the same way" -- "$CHECK" "$SO5"
+SO6="$TMP/o6"
+build_single "$SO6"
+cat >>"$SO6/docs/design/design.typ" <<'EOT'
+#let one = (
+  (cardinality: "0..n : 1", holds: [the price a household pays each month]),
+  (cardinality: "0..n : 1", holds: [the price a household pays each month]),
+)
+EOT
+assert_exit 1 "prose beside a cardinality still counts" -- "$CHECK" "$SO6"
 SO4="$TMP/o4"
 build_single "$SO4"
 cat >>"$SO4/docs/design/design.typ" <<'EOF'

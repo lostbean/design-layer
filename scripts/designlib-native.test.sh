@@ -1447,7 +1447,8 @@ assert_workflow_rejects no-rules "rules is empty" '((on: "sell", when: "new"),)'
 # --- the bounded context: what holds BETWEEN workflows -----------------------
 BOUNDED='#bounded-context(id: "shop", title: "Shop", overview: [Sells.], root: "branch",
   outside: ((id: "buyer", role: [Buys.]), (id: "bank", role: [Pays.])),
-  data: ((id: "orders", key: [branch, order], holds: [The lines]), (id: "stock", key: [branch, item], holds: [A count], refers: ("orders",))),
+  data: ((id: "orders", key: ("branch", "order"), holds: [The lines]), (id: "stock", key: ("branch", "item"), holds: [A count],
+    refers: ((to: "orders", cardinality: "0..n : 0..1", on: ("branch", "last = order"), by: "query"),))),
   shared-rules: ((rule: [Stock is never negative.], over: ("stock",), enforcement: "mechanism", by: [a check]),),
   workflows: (
     workflow(id: "order", title: "Order", overview: [Takes an order.], key: (under: ("branch", "order")),
@@ -1465,7 +1466,7 @@ BOUNDED='#bounded-context(id: "shop", title: "Shop", overview: [Sells.], root: "
 assert_workflow_draws bounded-valid "$BOUNDED #link(<unit-shop>)[Jump.] #link(<unit-store>)[Jump.]" \
   "rooted on branch" "at branch" "under branch / order" "place from buyer, bank" "sends reserve to store" \
   "charge to bank" "lapsed event, by branch" "Stock is never negative." \
-  "Refers to orders" "order, store" "Authored body."
+  "branch, last = order" "any number" "one or none" "joined by queries only" "order, store" "Authored body."
 # The bands are read from the root outward, whatever order the author wrote.
 if pdftotext "$WORK/bounded-valid.pdf" - | tr '\n' ' ' | grep -q "at branch.*Store.*under branch / order.*Order"; then
   pass_line "a bounded context lists the workflows at its root before those under it"
@@ -1477,12 +1478,21 @@ ROOTLESS="${BOUNDED/'root: "branch"'/root: none}"
 ROOTLESS="${ROOTLESS/'(under: ("branch", "order"))'/(apart: \"order\")}"
 ROOTLESS="${ROOTLESS/'(at: "branch")'/(apart: \"item\")}"
 assert_workflow_draws bounded-rootless "$ROOTLESS" "no root" "apart order" "apart item"
+# Data that refers to nothing is a list, and a drawing of loose boxes says
+# nothing the table does not.
+UNRELATED="${BOUNDED/'refers: ((to: "orders", cardinality: "0..n : 0..1", on: ("branch", "last = order"), by: "query"),)'/}"
+assert_workflow_draws bounded-unrelated "$UNRELATED" "Loaded as a fact by"
+if pdftotext "$WORK/bounded-unrelated.pdf" - | grep -q "keyed by"; then
+  fail_line "a bounded context draws relations where its data has none"
+else
+  pass_line "a bounded context draws relations only where its data has them"
+fi
 # assert_bounded_rejects <name> <message> <old> <new>
 assert_bounded_rejects() { assert_workflow_rejects "bounded-$1" "$2" "$3" "$4" "$BOUNDED"; }
 assert_bounded_rejects no-root "is missing root" 'root: "branch",' ''
 assert_bounded_rejects rootless-at "has no root" 'root: "branch"' 'root: none'
 assert_bounded_rejects other-root 'is keyed at \"shelf\"' '(at: "branch")' '(at: "shelf")'
-assert_bounded_rejects under-other-root 'is keyed under \"shelf\"' '("branch", "order")' '("shelf", "order")'
+assert_bounded_rejects under-other-root 'is keyed under \"shelf\"' '(under: ("branch", "order"))' '(under: ("shelf", "order"))'
 assert_bounded_rejects apart-by-root "keyed apart by it" '(at: "branch")' '(apart: "branch")'
 assert_bounded_rejects no-shared-rules "is missing shared-rules" \
   'shared-rules: ((rule: [Stock is never negative.], over: ("stock",), enforcement: "mechanism", by: [a check]),),' ''
@@ -1503,8 +1513,20 @@ assert_bounded_rejects unused-outside 'declares \"post\" outside' 'outside: (' '
 assert_bounded_rejects shared-name 'declares \"store\" twice' 'outside: (' 'outside: ((id: "store", role: [Mails.]), '
 assert_bounded_rejects unknown-fact 'undeclared data \"order\"' 'facts: ("orders",)' 'facts: ("order",)'
 assert_bounded_rejects unknown-saved 'undeclared data \"stocks\"' 'saves: ("stock",)' 'saves: ("stocks",)'
-assert_bounded_rejects unknown-refers 'undeclared data \"order\"' 'refers: ("orders",)' 'refers: ("order",)'
-assert_bounded_rejects unused-data "no workflow loads or saves it" 'data: (' 'data: ((id: "spare", key: [k], holds: [h]), '
+assert_bounded_rejects unknown-refers 'undeclared data \"order\"' '(to: "orders"' '(to: "order"'
+assert_bounded_rejects prose-key "key must be a list" 'key: ("branch", "item")' 'key: [branch, item]'
+assert_bounded_rejects bare-refers "must be a record" 'refers: ((to: "orders", cardinality: "0..n : 0..1", on: ("branch", "last = order"), by: "query"),)' 'refers: ("orders",)'
+assert_bounded_rejects cardinality "each side one of" '"0..n : 0..1"' '"many : 1"'
+assert_bounded_rejects one-sided "each side one of" '"0..n : 0..1"' '"0..n"'
+assert_bounded_rejects join-kind '\"foreign-key\" when' 'by: "query"' 'by: "hope"'
+assert_bounded_rejects join-names "when they differ" '"last = order"' '"last = order = id"'
+assert_bounded_rejects key-says-one-here 'whole key of \"stock\"' '"last = order"' '"item = order"'
+assert_bounded_rejects key-says-one-there 'whole key of \"orders\"' '"0..n : 0..1"' '"0..n : n"'
+assert_bounded_rejects foreign-key-to-many "is a foreign key" \
+  '"0..n : 0..1", on: ("branch", "last = order"), by: "query"' '"0..n : 0..n", on: ("branch",), by: "foreign-key"'
+assert_bounded_rejects relation-twice "repeats a relation" 'refers: (' \
+  'refers: ((to: "orders", cardinality: "0..n : 1", on: ("branch", "last = order"), by: "query"), '
+assert_bounded_rejects unused-data "no workflow loads or saves it" 'data: (' 'data: ((id: "spare", key: ("k",), holds: [h]), '
 assert_bounded_rejects unknown-over 'undeclared data \"stok\"' 'over: ("stock",)' 'over: ("stok",)'
 assert_bounded_rejects enforcement "enforcement" 'enforcement: "mechanism"' 'enforcement: "hope"'
 assert_bounded_rejects not-a-workflow "is not one workflow" 'workflows: (' 'workflows: ([Prose.], '

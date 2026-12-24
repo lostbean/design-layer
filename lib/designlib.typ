@@ -58,7 +58,7 @@
 //   unit.typ       the design unit: one required contract at every depth
 //   sheet.typ      how a context and a workflow are both drawn
 //   workflow.typ   a unit whose commands, states, and rules are declared once
-//   bounded-context.typ  workflows by key, their data, and who is outside
+//   bounded-context.typ  workflows by key, how their data joins, who is outside
 #import "schema.typ": *
 #import "semantic.typ": *
 #import "tokens.typ": *

@@ -1405,9 +1405,10 @@ of each message agree. It is spelled out because `context` is a Typst keyword.
   `cardinality:` as on `#relates` (`<this> : <other>` over `1`, `0..1`, `n`,
   `0..n`), `on:` the names that join them (`"number = switch"` when they
   differ), and `by:` either `"foreign-key"` or `"query"` for a join that only
-  queries make. With at least one relation the page draws the data as a graph,
-  with the data keyed by the root in one frame. Leave it out when the storage is
-  not relational.
+  queries make. With at least one relation the page draws the data as a graph
+  inside one strong border, which is the context. The data keyed by the root
+  stands on a tinted ground within it, and the rest is labelled as not keyed by
+  the root. Leave it out when the storage is not relational.
 - `shared-rules:` is what every workflow saving the data in `over:` must keep.
   `enforcement:` takes the same values as on `#invariant`, and `by:` names what
   holds it.

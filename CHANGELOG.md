@@ -24,8 +24,9 @@
   message. The page lists the workflows by key, between what arrives from outside
   and what leaves. Data that states how it joins is drawn as a graph: each
   table with its key, the cardinality at both ends of each relation, and whether
-  a foreign key or only a query keeps it. A cardinality the keys contradict fails
-  the render.
+  a foreign key or only a query keeps it. One strong border, with the context's
+  name, holds every table; the data keyed by the root stands on a tinted ground
+  inside it. A cardinality the keys contradict fails the render.
 - `layer-integrity` no longer reports a repeated list of quoted names, such as
   `("offers", "switches")`, as duplicate prose, nor a repeated relation between
   data. Either one beside prose still counts.

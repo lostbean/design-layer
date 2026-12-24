@@ -1497,11 +1497,29 @@ ROOTLESS="${BOUNDED/'root: "branch"'/root: none}"
 ROOTLESS="${ROOTLESS/'(under: ("branch", "order"))'/(apart: \"order\")}"
 ROOTLESS="${ROOTLESS/'(at: "branch")'/(apart: \"item\")}"
 assert_workflow_draws bounded-rootless "$ROOTLESS" "no root" "apart order" "apart item"
+# The border is the context's and holds every table. Only data whose key begins
+# with the root is one set per root, and what stands beside it is named as such.
+APART="${BOUNDED/'(id: "orders", key: ("branch", "order")'/'(id: "orders", key: ("order",)'}"
+assert_workflow_draws bounded-apart-data "$APART" \
+  "shop · owns all these tables" "one set per branch" "not keyed by branch"
+# assert_border_omits <fixture> <mark> <claim>
+assert_border_omits() {
+  local text
+  text="$(pdftotext "$WORK/$1.pdf" - | tr '\n' ' ')"
+  case "$text" in
+  *"owns all these tables"*"$2"* | *"$2"*"owns all these tables"*) fail_line "$3: found [$2]" ;;
+  *"owns all these tables"*) pass_line "$3" ;;
+  *) fail_line "$3: the context's border is absent" ;;
+  esac
+}
+assert_border_omits bounded-valid "not keyed by" "data all keyed by the root has nothing beside it"
+assert_border_omits bounded-rootless "one set per" "a context without a root draws only its own border"
+assert_border_omits bounded-rootless "not keyed by" "a context without a root calls no data unkeyed"
 # Data that refers to nothing is a list, and a drawing of loose boxes says
 # nothing the table does not.
 UNRELATED="${BOUNDED/'refers: ((to: "orders", cardinality: "0..n : 0..1", on: ("branch", "last = order"), by: "query"),)'/}"
 assert_workflow_draws bounded-unrelated "$UNRELATED" "Loaded as a fact by"
-if pdftotext "$WORK/bounded-unrelated.pdf" - | grep -q "keyed by"; then
+if pdftotext "$WORK/bounded-unrelated.pdf" - | grep -q "owns all these tables"; then
   fail_line "a bounded context draws relations where its data has none"
 else
   pass_line "a bounded context draws relations only where its data has them"

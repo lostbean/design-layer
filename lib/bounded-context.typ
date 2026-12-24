@@ -438,7 +438,7 @@
     }
     if data.len() > 0 {
       _sheet-part([Data], if relations.len() > 0 {
-        _sheet-relations(root, data, relations)
+        _sheet-relations(id, root, data, relations)
       })
       _sheet-table((2.1cm, 2.9cm, 1fr, 2.7cm, 3cm), (
         [Name], [Key], [Holds], [Saved by], [Loaded as a fact by],

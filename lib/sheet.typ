@@ -219,9 +219,18 @@
 // mark for how many rows stand there, and the marks a drawing uses are named
 // under it, so nobody has to know them already. A solid line is a foreign key.
 // A dashed one is a join that only queries make, and nothing in the database
-// keeps it true. The frame holds the data whose key begins with the root.
+// keeps it true.
+//
+// THE STRONG BORDER IS THE CONTEXT, and everything drawn is inside it: a table
+// with no root in its key belongs to the context as much as the others do. The
+// pale ground inside it holds the data whose key begins with the root. It has no
+// outline, because a second border reads as a second owner. What stands beside
+// it is only said not to be keyed by the root. Whether a row of it still belongs
+// to one root is not in the key, so the drawing does not claim either.
 //
 // A line runs from the data referred to, so what others depend on comes first.
+// Drawn downward, lines from data apart then enter the ground at its top, where
+// they would cross its label, so the label moves to the bottom.
 #let _SHEET-ENDS = (
   "1": ("teetee", "exactly one"),
   "0..1": ("teeodot", "one or none"),
@@ -252,9 +261,16 @@
   place(line(start: (0pt, 3.5pt), end: (22pt, 3.5pt),
     stroke: (paint: MUTED, thickness: 0.8pt, dash: dash))))
 
-#let _sheet-relations(root, data, relations) = {
+#let _sheet-relations(id, root, data, relations) = {
   let quote = _sheet-quote
   let rooted = data.filter(d => root != none and d.key.first() == root)
+  let apart = data.filter(d => d not in rooted)
+  let crosses(from, to) = relations.any(r => (
+    from.any(d => d.id == r.from) and to.any(d => d.id == r.to)
+  ))
+  let label-side = if crosses(rooted, apart) and not crosses(apart, rooted) {
+    "b"
+  } else { "t" }
   let nodes(items) = items.map(d => " " + quote(d.id) + ";\n").join(default: "")
   let source(rank) = (
     "digraph {\n rankdir=" + rank + ";\n"
@@ -265,13 +281,19 @@
     + " edge [dir=both, fontname=\"Libertinus Serif\", fontsize=8.5,"
     + " arrowsize=0.75, penwidth=0.8, color=" + quote(MUTED.to-hex())
     + ", fontcolor=" + quote(INK.to-hex()) + "];\n"
+    + " subgraph cluster_context {\n label=\"context\"; labeljust=l; margin=12;"
+    + " style=rounded; penwidth=1.8; color=" + quote(_INSIDE.to-hex()) + ";\n"
     + if rooted.len() > 0 {
       (" subgraph cluster_root {\n label=\"root\"; labeljust=l; margin=11;"
-        + " style=\"rounded,filled\"; penwidth=0.9; color="
-        + quote(_INSIDE.to-hex()) + "; fillcolor="
-        + quote(_INSIDE.lighten(94%).to-hex()) + ";\n" + nodes(rooted) + " }\n")
+        + " labelloc=" + label-side + ";"
+        + " style=\"rounded,filled\"; penwidth=0; fillcolor="
+        + quote(_INSIDE.lighten(90%).to-hex()) + ";\n" + nodes(rooted) + " }\n")
     } else { "" }
-    + nodes(data.filter(d => d not in rooted))
+    + if root != none and apart.len() > 0 {
+      (" subgraph cluster_apart {\n label=\"apart\"; labeljust=l; margin=11;"
+        + " style=invis;\n" + nodes(apart) + " }\n")
+    } else { nodes(apart) }
+    + " }\n"
     + relations.map(r => " " + quote(r.to) + " -> " + quote(r.from)
       + " [label=" + quote(r.on.join(", "))
       + ", arrowtail=" + _SHEET-ENDS.at(r.there).first()
@@ -289,11 +311,16 @@
       text(size: 7.4pt, fill: MUTED, d.key.join(", "))
     }))
   }
-  _sheet-solved(source, labels: labels, clusters: if rooted.len() > 0 {
-    (cluster_root: text(size: RENDERER-COMPACT, fill: _INSIDE.darken(25%))[
-      keyed by *#root*
-    ])
-  } else { (:) })
+  let inside = text.with(size: RENDERER-COMPACT, fill: _INSIDE.darken(25%))
+  let clusters = (cluster_context: inside[*#id* · owns all these tables])
+  if rooted.len() > 0 {
+    clusters.insert("cluster_root", inside[one set per *#root*])
+  }
+  if root != none and apart.len() > 0 {
+    clusters.insert("cluster_apart",
+      text(size: RENDERER-COMPACT, fill: MUTED)[not keyed by *#root*])
+  }
+  _sheet-solved(source, labels: labels, clusters: clusters)
   let used = relations.map(r => (r.here, r.there)).flatten()
   let lines = relations.map(r => r.by)
   let marks = _SHEET-ENDS.pairs().filter(((end, _)) => end in used)

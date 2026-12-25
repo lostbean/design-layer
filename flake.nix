@@ -265,7 +265,9 @@
               name = "design-skills";
               runtimeInputs = gateRuntime;
               text = ''
-                export DESIGN_SKILLS_DIR="''${DESIGN_SKILLS_DIR:-${designSkills}}"
+                # Always the pinned skills: a link to another directory is not
+                # one the script knows as its own, so it could not replace it.
+                export DESIGN_SKILLS_DIR="${designSkills}"
                 exec ${gateBundle}/scripts/link-skills "$@"
               '';
             }

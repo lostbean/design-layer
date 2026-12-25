@@ -231,6 +231,16 @@
 // A line runs from the data referred to, so what others depend on comes first.
 // Drawn downward, lines from data apart then enter the ground at its top, where
 // they would cross its label, so the label moves to the bottom.
+//
+// THE NAMES JOINED STAND ON THEIR LINE, as a part the solver places like a
+// table. As labels of a line they are placed after the lines are, and where
+// tables refer to each other they landed on one another. `newrank` ranks the
+// keyed data and the rest together. Without it each group is ranked alone, two
+// tables that join end up in one rank, and their line leaves the border.
+//
+// THE DATA BESIDE THE GROUND HAS NO FRAME, not even a hidden one to hold its
+// name. A frame keeps its tables together, away from those they join, and the
+// lines then cross many times over. The legend names that data instead.
 #let _SHEET-ENDS = (
   "1": ("teetee", "exactly one"),
   "0..1": ("teeodot", "one or none"),
@@ -265,6 +275,7 @@
   let quote = _sheet-quote
   let rooted = data.filter(d => root != none and d.key.first() == root)
   let apart = data.filter(d => d not in rooted)
+  let ground = _INSIDE.lighten(90%)
   let crosses(from, to) = relations.any(r => (
     from.any(d => d.id == r.from) and to.any(d => d.id == r.to)
   ))
@@ -272,37 +283,50 @@
     "b"
   } else { "t" }
   let nodes(items) = items.map(d => " " + quote(d.id) + ";\n").join(default: "")
+  // The names of a join between two keyed tables belong on the ground with them.
+  let on-id(i) = "on " + str(i)
+  let on-ground(r) = (r.from, r.to).all(name => rooted.any(d => d.id == name))
+  let joins(inside) = relations.enumerate().filter(((_, r)) => (
+    on-ground(r) == inside
+  )).map(((i, r)) => " " + quote(on-id(i)) + " [shape=plaintext, style=solid,"
+    + " width=0, height=0, margin=\"0.05,0.02\"];\n").join(default: "")
   let source(rank) = (
     "digraph {\n rankdir=" + rank + ";\n"
-    + " graph [nodesep=0.3, ranksep=0.75];\n"
+    + " graph [newrank=true, nodesep=0.25, ranksep=0.3];\n"
     + " node [shape=box, style=\"rounded,filled\", margin=\"0.1,0.06\","
     + " height=0.3, color=" + quote(MUTED.to-hex())
     + ", fillcolor=" + quote(PAPER.to-hex()) + ", penwidth=0.8];\n"
-    + " edge [dir=both, fontname=\"Libertinus Serif\", fontsize=8.5,"
-    + " arrowsize=0.75, penwidth=0.8, color=" + quote(MUTED.to-hex())
-    + ", fontcolor=" + quote(INK.to-hex()) + "];\n"
+    + " edge [arrowsize=0.75, penwidth=0.8, color=" + quote(MUTED.to-hex())
+    + "];\n"
     + " subgraph cluster_context {\n label=\"context\"; labeljust=l; margin=12;"
     + " style=rounded; penwidth=1.8; color=" + quote(_INSIDE.to-hex()) + ";\n"
     + if rooted.len() > 0 {
       (" subgraph cluster_root {\n label=\"root\"; labeljust=l; margin=11;"
         + " labelloc=" + label-side + ";"
         + " style=\"rounded,filled\"; penwidth=0; fillcolor="
-        + quote(_INSIDE.lighten(90%).to-hex()) + ";\n" + nodes(rooted) + " }\n")
+        + quote(ground.to-hex()) + ";\n" + nodes(rooted)
+        + joins(true) + " }\n")
     } else { "" }
-    + if root != none and apart.len() > 0 {
-      (" subgraph cluster_apart {\n label=\"apart\"; labeljust=l; margin=11;"
-        + " style=invis;\n" + nodes(apart) + " }\n")
-    } else { nodes(apart) }
-    + " }\n"
-    + relations.map(r => " " + quote(r.to) + " -> " + quote(r.from)
-      + " [label=" + quote(r.on.join(", "))
-      + ", arrowtail=" + _SHEET-ENDS.at(r.there).first()
-      + ", arrowhead=" + _SHEET-ENDS.at(r.here).first()
-      + if r.by == "query" { ", style=dashed" } else { "" }
-      + "];\n").join(default: "")
+    + nodes(apart) + joins(false) + " }\n"
+    + relations.enumerate().map(((i, r)) => {
+      let on = quote(on-id(i))
+      let line = if r.by == "query" { ", style=dashed" } else { "" }
+      " " + quote(r.to) + " -> " + on + " [dir=back, arrowtail="
+      _SHEET-ENDS.at(r.there).first() + line + "];\n"
+      " " + on + " -> " + quote(r.from) + " [arrowhead="
+      _SHEET-ENDS.at(r.here).first() + line + "];\n"
+    }).join(default: "")
     + "}"
   )
+  // A line may pass where words stand, so the words keep their own background.
+  let over(fill, body) = box(fill: fill, outset: (x: 2pt, y: 0.5pt), body)
   let labels = (:)
+  for (i, r) in relations.enumerate() {
+    labels.insert(on-id(i), over(
+      if on-ground(r) { ground } else { PAPER },
+      text(size: 8.5pt, fill: INK, r.on.join(", ")),
+    ))
+  }
   for d in data {
     labels.insert(d.id, align(center, {
       set par(leading: 0.5em, justify: false)
@@ -314,11 +338,7 @@
   let inside = text.with(size: RENDERER-COMPACT, fill: _INSIDE.darken(25%))
   let clusters = (cluster_context: inside[*#id* · owns all these tables])
   if rooted.len() > 0 {
-    clusters.insert("cluster_root", inside[one set per *#root*])
-  }
-  if root != none and apart.len() > 0 {
-    clusters.insert("cluster_apart",
-      text(size: RENDERER-COMPACT, fill: MUTED)[not keyed by *#root*])
+    clusters.insert("cluster_root", over(ground, inside[one set per *#root*]))
   }
   _sheet-solved(source, labels: labels, clusters: clusters)
   let used = relations.map(r => (r.here, r.there)).flatten()
@@ -327,6 +347,10 @@
     .map(((end, names)) => [#_sheet-end-mark(end) #names.last()])
   if "foreign-key" in lines { marks.push[#_sheet-line-mark(none) foreign key] }
   if "query" in lines { marks.push[#_sheet-line-mark("dashed") joined by queries only] }
+  if root != none and rooted.len() > 0 and apart.len() > 0 {
+    let swatch = box(width: 14pt, height: 7pt, baseline: 1pt, radius: 2pt, fill: ground)
+    marks.push[#swatch beside it, not keyed by *#root*]
+  }
   block(width: 100%, above: 6pt, below: 11pt, align(center, text(
     size: RENDERER-COMPACT, fill: MUTED, marks.map(box).join(h(13pt)),
   )))

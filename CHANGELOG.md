@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The graph of a context's data stays readable when tables on and off the root's
+  ground refer to each other. The names joined stand on their line, where they no
+  longer cover one another, and lines cross far less and stay inside the
+  context's border. The legend now says which data is not keyed by the root. A
+  PDF that holds such a graph has to be rendered again; no source changes.
 - The authoring skills reach a project that pins this flake. Its dev shell takes
   in `devShells.<system>.skills`, which links the skills of the pinned version
   into `.agents/skills/` and `.claude/skills/` each time it opens, once git

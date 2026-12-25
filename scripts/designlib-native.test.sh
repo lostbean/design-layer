@@ -1524,6 +1524,156 @@ if pdftotext "$WORK/bounded-unrelated.pdf" - | grep -q "owns all these tables"; 
 else
   pass_line "a bounded context draws relations only where its data has them"
 fi
+# A drawing that compiles can still be unreadable. Both models have tables on
+# and off the root's ground that refer to each other, which is where lines left
+# the border and the names on them landed on one another.
+# assert_graph_readable <fixture> <data> <saved> <most crossings>
+assert_graph_readable() {
+  local source="${BOUNDED/'(id: "stock", key: ("branch", "item"), holds: [A count],
+    refers: ((to: "orders", cardinality: "0..n : 0..1", on: ("branch", "last = order"), by: "query"),))'/$2}"
+  source="${source/'saves: ("stock",)'/saves: ($3)}"
+  source="${source/'saves: ("orders", "stock")'/saves: (\"orders\",)}"
+  source="${source/'over: ("stock",)'/over: (\"orders\",)}"
+  source="${source/'facts: ("orders",)'/facts: ()}"
+  # One page, because an SVG holds one.
+  fixture "$1" "#set page(height: auto)
+$source"
+  compile "$1" plain >"$WORK/$1.log"
+  compile_svg "$1" >>"$WORK/$1.log"
+  if [ ! -f "$WORK/$1.pdf" ] || [ ! -f "$WORK/$1.svg" ]; then
+    fail_line "$1: the model did not compile"
+    head -5 "$WORK/$1.log" | sed 's/^/       /'
+    return
+  fi
+  pdftotext -bbox "$WORK/$1.pdf" "$WORK/$1.xml"
+  if python3 - "$WORK/$1.svg" "$WORK/$1.xml" "$(grep -o 'cardinality:' <<<"$2" | wc -l)" "$4" <<'PYTEST'; then
+import base64
+import re
+import sys
+
+page = open(sys.argv[1], encoding="utf-8").read()
+number = r"-?\d+(?:\.\d+)?"
+
+
+def points(text):
+    return [tuple(map(float, p)) for p in re.findall(rf"({number}),({number})", text)]
+
+
+drawings = [
+    base64.b64decode(d).decode()
+    for d in re.findall(r'href="data:image/svg\+xml;base64,([^"]+)"', page)
+]
+drawings = [d for d in drawings if "<title>cluster_context</title>" in d]
+assert len(drawings) == 1, f"expected one data graph, found {len(drawings)}"
+border = points(
+    re.search(r"<title>cluster_context</title>\s*<path[^>]* d=\"([^\"]+)\"", drawings[0])[1]
+)
+left, right = min(x for x, _ in border), max(x for x, _ in border)
+top, bottom = min(y for _, y in border), max(y for _, y in border)
+lines = re.findall(r'class="edge">\s*<title>(.*?)</title>(.*?)</g>', drawings[0], re.S)
+assert len(lines) >= int(sys.argv[3]), f"only {len(lines)} lines are drawn"
+bad = [
+    f"line {title} leaves the border"
+    for title, shape in lines
+    if any(
+        not (left - 1 <= x <= right + 1 and top - 1 <= y <= bottom + 1)
+        for d in re.findall(r'(?:\sd|points)="([^"]+)"', shape)
+        for x, y in points(d)
+    )
+]
+
+
+def curve(path):
+    """The points along a path of cubic curves, close enough to find crossings."""
+    p = points(path)
+    along = [p[0]]
+    for i in range(1, len(p) - 2, 3):
+        a, b, c, d = p[i - 1 : i + 3]
+        for t in (k / 8 for k in range(1, 9)):
+            u = 1 - t
+            along.append(
+                tuple(
+                    u**3 * a[k] + 3 * u * u * t * b[k] + 3 * u * t * t * c[k] + t**3 * d[k]
+                    for k in (0, 1)
+                )
+            )
+    return along
+
+
+def side(a, b, c):
+    return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+
+curves = [curve(re.search(r'<path[^>]* d="([^"]+)"', shape)[1]) for _, shape in lines]
+crossings = sum(
+    side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0
+    for i, one in enumerate(curves)
+    for other in curves[i + 1 :]
+    for a, b in zip(one, one[1:])
+    for c, d in zip(other, other[1:])
+)
+if crossings > int(sys.argv[4]):
+    bad.append(f"lines cross {crossings} times, and {sys.argv[4]} is the most allowed")
+for sheet in open(sys.argv[2], encoding="utf-8").read().split("<page ")[1:]:
+    words = [
+        (*map(float, w[:4]), w[4])
+        for w in re.findall(
+            r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">(.*?)</word>',
+            sheet,
+        )
+    ]
+    assert words, "a page has no words to compare"
+    for i, a in enumerate(words):
+        for b in words[i + 1 :]:
+            wide = min(a[2], b[2]) - max(a[0], b[0])
+            high = min(a[3], b[3]) - max(a[1], b[1])
+            if wide > 1 and high > 0.4 * min(a[3] - a[1], b[3] - b[1]):
+                bad.append(f"[{a[4]}] is drawn over [{b[4]}]")
+print("\n".join(bad[:8]))
+sys.exit(bool(bad))
+PYTEST
+    pass_line "$1: every line stays in the border and no name covers another"
+  else
+    fail_line "$1: the graph of the data is not readable"
+  fi
+}
+LOAN='on: ("branch", "loan_number = number"), by: "foreign-key"'
+assert_graph_readable bounded-graph-many "(id: \"members\", key: (\"member\",), holds: [x]),
+  (id: \"loans\", key: (\"branch\", \"number\"), holds: [x], refers: (
+    (to: \"members\", cardinality: \"0..n : 1\", on: (\"member\",), by: \"foreign-key\"),
+    (to: \"copies\", cardinality: \"0..n : 0..1\", on: (\"given = id\",), by: \"foreign-key\"),
+    (to: \"holds\", cardinality: \"0..1 : 0..n\", on: (\"branch\", \"number = loan_number\"), by: \"query\"))),
+  (id: \"holds\", key: (\"id\",), holds: [x], refers: (
+    (to: \"members\", cardinality: \"0..n : 1\", on: (\"member\",), by: \"foreign-key\"),
+    (to: \"loans\", cardinality: \"0..n : 0..1\", on: (\"waiting_branch = branch\", \"waiting_number = number\"), by: \"foreign-key\"))),
+  (id: \"returns\", key: (\"branch\", \"asker\"), holds: [x], refers: (
+    (to: \"holds\", cardinality: \"0..1 : 0..n\", on: (\"branch\", \"asker\"), by: \"query\"),)),
+  (id: \"notices\", key: (\"branch\", \"loan_number\", \"number\"), holds: [x], refers: ((to: \"loans\", cardinality: \"0..n : 1\", $LOAN),)),
+  (id: \"renewals\", key: (\"branch\", \"loan_number\", \"number\"), holds: [x], refers: ((to: \"loans\", cardinality: \"0..n : 1\", $LOAN),)),
+  (id: \"letters\", key: (\"branch\", \"loan_number\", \"notice\", \"number\"), holds: [x], refers: (
+    (to: \"notices\", cardinality: \"0..n : 1\", on: (\"branch\", \"loan_number\", \"notice = number\"), by: \"foreign-key\"),)),
+  (id: \"copies\", key: (\"id\",), holds: [x], refers: ((to: \"loans\", cardinality: \"0..n : 1\", $LOAN),)),
+  (id: \"marks\", key: (\"copy\", \"item\"), holds: [x], refers: ((to: \"copies\", cardinality: \"0..n : 1\", on: (\"copy = id\",), by: \"foreign-key\"),)),
+  (id: \"set_aside\", key: (\"branch\", \"loan_number\"), holds: [x], refers: ((to: \"loans\", cardinality: \"0..1 : 1\", $LOAN),
+    (to: \"copies\", cardinality: \"0..1 : 1\", on: (\"copy = id\",), by: \"foreign-key\"))),
+  (id: \"limits\", key: (\"name\", \"whose\", \"day\"), holds: [x]),
+  (id: \"desk_runs\", key: (\"desk_run\",), holds: [x], refers: ((to: \"loans\", cardinality: \"0..1 : 0..n\", on: (\"desk_run\",), by: \"query\"),)),
+  (id: \"desk_links\", key: (\"digest\",), holds: [x], refers: ((to: \"desk_runs\", cardinality: \"0..n : 1\", on: (\"desk_run\",), by: \"foreign-key\"),))" \
+  '"members", "loans", "holds", "returns", "notices", "renewals", "letters", "copies", "marks", "set_aside", "limits", "desk_runs", "desk_links"' 2
+# Fewer tables. With both groups ranked together, the names on these lines cover
+# one another unless the solver places each as a part of its own.
+assert_graph_readable bounded-graph-mutual "(id: \"loans\", key: (\"branch\", \"number\"), holds: [x], refers: (
+    (to: \"copies\", cardinality: \"0..n : 0..1\", on: (\"given = id\",), by: \"foreign-key\"),
+    (to: \"holds\", cardinality: \"0..1 : 0..n\", on: (\"branch\", \"number = loan_number\"), by: \"query\"))),
+  (id: \"holds\", key: (\"id\",), holds: [x], refers: (
+    (to: \"loans\", cardinality: \"0..n : 0..1\", on: (\"waiting_branch = branch\", \"waiting_number = number\"), by: \"foreign-key\"),
+    (to: \"copies\", cardinality: \"0..n : 1\", on: (\"copy = id\",), by: \"foreign-key\"))),
+  (id: \"copies\", key: (\"id\",), holds: [x], refers: ((to: \"loans\", cardinality: \"0..n : 1\", $LOAN),
+    (to: \"holds\", cardinality: \"0..1 : 0..n\", on: (\"id = copy\",), by: \"query\"))),
+  (id: \"returns\", key: (\"branch\", \"asker\"), holds: [x], refers: (
+    (to: \"holds\", cardinality: \"0..1 : 0..n\", on: (\"branch\", \"asker\"), by: \"query\"),
+    (to: \"copies\", cardinality: \"0..n : 1\", on: (\"copy = id\",), by: \"foreign-key\")))" \
+  '"loans", "holds", "copies", "returns"' 2
 # assert_bounded_rejects <name> <message> <old> <new>
 assert_bounded_rejects() { assert_workflow_rejects "bounded-$1" "$2" "$3" "$4" "$BOUNDED"; }
 assert_bounded_rejects no-root "is missing root" 'root: "branch",' ''

@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""link-skills — put the pinned authoring skills where a project's agents look.
+
+Usage:
+  link-skills [<project-root>] [--if-ignored]
+
+The skills live in this repository and travel with the gate, so a project that
+pins the gate has the notation its renderer reads. An agent looks only in the
+project it works in, so the project needs an entry for each skill:
+
+  .agents/skills/<skill>   a link to the pinned skill in the Nix store
+  .claude/skills/<skill>   a link to the entry above
+
+The project root defaults to the enclosing git work tree, else the current
+directory. $DESIGN_SKILLS_DIR names the directory holding the skills.
+
+NOTHING THAT IS NOT OURS IS REPLACED. A link is ours when it points into a store
+path of this package, or, in .claude, at the entry in .agents. Any other file,
+directory or link of the same name is reported and left as it is. A link of
+ours to a skill that the pinned version no longer has is removed.
+
+--if-ignored is for a dev shell, which runs without being asked: it links only
+where git ignores both entries. The links point into one machine's store, so
+they must not be committed. The ignore rule is also how a project opts in, so
+opening this shell from an unrelated repository writes nothing there.
+
+Exit: 0 linked or nothing to do, 1 an entry is not ours, 2 usage error.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+OURS = re.compile(r"^/nix/store/[^/]+-design-layer-skills/[^/]+$")
+AGENTS = os.path.join(".agents", "skills")
+CLAUDE = os.path.join(".claude", "skills")
+
+
+def say(message: str) -> None:
+    print(f"link-skills: {message}", file=sys.stderr)
+
+
+def git(root: str, *args: str) -> subprocess.CompletedProcess | None:
+    """Run git on `root` alone. A commit hook exports the repository it runs
+    for, and this may be asked about another."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    try:
+        return subprocess.run(
+            ["git", "-C", root, *args], capture_output=True, text=True, env=env
+        )
+    except FileNotFoundError:
+        return None
+
+
+def work_tree(directory: str) -> str | None:
+    proc = git(directory, "rev-parse", "--show-toplevel")
+    if proc is None or proc.returncode != 0:
+        return None
+    return proc.stdout.rstrip("\n")
+
+
+def is_ignored(root: str, relative: str) -> bool:
+    proc = git(root, "check-ignore", "-q", "--", relative)
+    return proc is not None and proc.returncode == 0
+
+
+def claude_target(name: str) -> str:
+    return os.path.join("..", "..", AGENTS, name)
+
+
+def is_ours(path: str) -> bool:
+    if not os.path.islink(path):
+        return False
+    target = os.readlink(path)
+    return bool(OURS.match(target)) or target == claude_target(os.path.basename(path))
+
+
+def place(path: str, target: str) -> None:
+    """Make `path` a link to `target` in one step, so no reader finds it absent."""
+    scratch = tempfile.mkdtemp(prefix=".link-skills-", dir=os.path.dirname(path))
+    try:
+        link = os.path.join(scratch, "link")
+        os.symlink(target, link)
+        os.replace(link, path)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def keep(path: str, target: str) -> None:
+    """Register `path` as a root, so that collecting garbage keeps its target.
+
+    Nix registers the NAME of a link and reads it again at each collection, but
+    it only writes links to whole store paths. The caller therefore places the
+    link to the skill inside that path afterwards."""
+    store_path = "/".join(target.split("/")[:4])
+    try:
+        proc = subprocess.run(
+            ["nix-store", "--add-root", path, "--indirect", "--realise", store_path],
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError:
+        say(f"nix-store is not on PATH, so a garbage collection may break {path}")
+        return
+    if proc.returncode != 0:
+        say(f"{path} is not kept from garbage collection: {proc.stderr.strip()}")
+
+
+def main(argv: list[str]) -> int:
+    if "--help" in argv or "-h" in argv:
+        print(__doc__)
+        return 0
+    if_ignored = "--if-ignored" in argv
+    rest = [a for a in argv if a != "--if-ignored"]
+    if len(rest) > 1 or any(a.startswith("-") for a in rest):
+        say("usage: link-skills [<project-root>] [--if-ignored]")
+        return 2
+    source = os.environ.get("DESIGN_SKILLS_DIR", "")
+    if not os.path.isdir(source):
+        say("error: DESIGN_SKILLS_DIR names no directory (run the flake app)")
+        return 2
+    names = sorted(
+        n
+        for n in os.listdir(source)
+        if os.path.isfile(os.path.join(source, n, "SKILL.md"))
+    )
+    if not names:
+        say(f"error: no skill in {source}")
+        return 2
+
+    root = rest[0] if rest else (work_tree(os.getcwd()) or os.getcwd())
+    if not os.path.isdir(root):
+        say(f"error: project root not found: {root}")
+        return 2
+    root = os.path.realpath(root)
+
+    # A project may make one folder a link to the other. Then one entry serves
+    # both, and a second would replace it with a link to itself.
+    agents, claude = os.path.join(root, AGENTS), os.path.join(root, CLAUDE)
+    folders = [agents]
+    if os.path.realpath(agents) != os.path.realpath(claude):
+        folders.append(claude)
+    for folder in folders:
+        if not os.path.realpath(folder).startswith(root + os.sep):
+            say(f"error: {os.path.relpath(folder, root)} leads outside {root}")
+            return 1
+
+    entries = [
+        os.path.relpath(os.path.join(os.path.realpath(f), n), root)
+        for f in folders
+        for n in names
+    ]
+    visible = [e for e in entries if not is_ignored(root, e)]
+    if visible and if_ignored:
+        say("no skill linked, because git does not ignore " + ", ".join(visible))
+        return 0
+    for folder in folders:
+        os.makedirs(os.path.realpath(folder), exist_ok=True)
+
+    refused = False
+    for folder in folders:
+        for name in names:
+            path = os.path.join(folder, name)
+            target = (
+                os.path.join(source, name) if folder == agents else claude_target(name)
+            )
+            if os.path.lexists(path) and not is_ours(path):
+                say(
+                    f"left {os.path.relpath(path, root)} alone: it is not a link of ours"
+                )
+                refused = True
+                continue
+            if os.path.islink(path) and os.readlink(path) == target:
+                continue
+            if folder == agents and OURS.match(target):
+                keep(path, target)
+            place(path, target)
+            say(f"linked {os.path.relpath(path, root)}")
+        for name in sorted(os.listdir(folder)):
+            path = os.path.join(folder, name)
+            if name in names or not is_ours(path):
+                continue
+            # An entry in .claude goes only once the one it leads to is gone: a
+            # project may keep a skill of its own there.
+            if OURS.match(os.readlink(path)) or not os.path.exists(path):
+                os.unlink(path)
+                say(f"removed {os.path.relpath(path, root)}: no such skill any more")
+
+    if visible and work_tree(root):
+        say("the links are for this machine only; add to .gitignore:")
+        for entry in visible:
+            print(f"  /{entry}", file=sys.stderr)
+    return 1 if refused else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

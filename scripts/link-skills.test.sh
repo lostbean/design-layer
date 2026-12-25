@@ -9,6 +9,13 @@ if [ -z "$APP" ]; then
   exit 2
 fi
 unset DESIGN_SKILLS_DIR
+# A commit hook exports the repository it runs for. With it, the `git init` of a
+# fixture would rewrite that repository's own config.
+unset GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CONFIG GIT_CONFIG_PARAMETERS
+unset GIT_CONFIG_COUNT GIT_OBJECT_DIRECTORY GIT_DIR GIT_WORK_TREE
+unset GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_INDEX_FILE
+unset GIT_NO_REPLACE_OBJECTS GIT_REPLACE_REF_BASE GIT_PREFIX
+unset GIT_SHALLOW_FILE GIT_COMMON_DIR
 
 HERE="$(cd "$(dirname "$0")/.." && pwd -P)"
 WORK="$(cd "$(mktemp -d)" && pwd -P)"
@@ -127,6 +134,14 @@ mkdir "$WORK/outside" "$WORK/p/.agents"
 ln -s "$WORK/outside" "$WORK/p/.agents/skills"
 ok "a folder that leads out of the project is refused" run 1 "$WORK/p"
 ok "and nothing is written there" test -z "$(ls -A "$WORK/outside")"
+
+echo "== the pin decides"
+project
+mkdir -p "$WORK/copy"
+cp -RL "$HERE/.agents/skills/." "$WORK/copy"
+ok "a directory named in the environment is not taken" \
+  env DESIGN_SKILLS_DIR="$WORK/copy" "$APP" "$WORK/p"
+ok "and the pinned skills are linked" linked
 
 echo "== the dev shell's form"
 project

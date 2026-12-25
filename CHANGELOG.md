@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The authoring skills reach a project that pins this flake. Its dev shell takes
+  in `devShells.<system>.skills`, which links the skills of the pinned version
+  into `.agents/skills/` and `.claude/skills/` each time it opens, once git
+  ignores those entries. `nix run <flake>#skills` does it on request. In this
+  repository the skills moved from `skills/` to `.agents/skills/`; `skills/` in
+  the `gate-bundle` is unchanged.
 - A workflow's deadline may send its command to another workflow of the same
   context: `(arm: "due", command: "collect", to: "collection", due: [..])`.
   Without `to` it is the workflow's own, as before. A bounded context compares

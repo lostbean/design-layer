@@ -33,6 +33,7 @@ pre-commit:
           bash ./scripts/designlib-native.test.sh
           bash ./scripts/typst-layer.test.sh
           bash ./scripts/design-units.test.sh
+          bash ./scripts/link-skills.test.sh
         '
     projection-determinism:
       # The seam `nix flake check`'s projection-freshness check also proves:

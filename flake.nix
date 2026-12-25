@@ -92,6 +92,16 @@
           '';
         };
 
+        # The authoring skills, in ONE store path because they link to each
+        # other. Its name is how `link-skills` knows a link of its own. The
+        # folder's generated contract describes this working tree and links back
+        # into docs/design, which a host does not receive.
+        designSkills = pkgs.runCommand "design-layer-skills" { } ''
+          cp -r ${./.agents/skills} "$out"
+          chmod -R u+w "$out"
+          rm -f "$out/AGENTS.md" "$out/CLAUDE.md"
+        '';
+
         # ---------------------------------------------------------------------
         # The gate as a CALLABLE BUNDLE
         # ---------------------------------------------------------------------
@@ -110,13 +120,7 @@
           let
             source = fileset.toSource {
               root = ./.;
-              fileset = fileset.unions (
-                rendererSources
-                ++ [
-                  ./scripts
-                  ./skills
-                ]
-              );
+              fileset = fileset.unions (rendererSources ++ [ ./scripts ]);
             };
           in
           pkgs.runCommand "design-gate-bundle"
@@ -141,7 +145,7 @@
               # tree as the library that renders it. A bundle shipping the
               # renderer without the specification would gate a notation it
               # never taught.
-              cp -r skills/. "$out/skills/"
+              cp -r ${designSkills}/. "$out/skills/"
               # The HAND-WRITTEN library. render-project assembles a library
               # directory out of it, so the bundle has to carry it — a bundle
               # holding only the scripts would leave the assembler with nothing
@@ -151,8 +155,7 @@
               # tree: each links back into docs/design, which the bundle does
               # not carry. They are generated here for this repo's agents and
               # are not part of what a host receives.
-              find "$out/scripts" "$out/skills" \
-                \( -name AGENTS.md -o -name CLAUDE.md \) -delete
+              find "$out/scripts" \( -name AGENTS.md -o -name CLAUDE.md \) -delete
 
               # The assembled library directory, made fresh from the bundled
               # schema. The library READS that schema at compile time, so the
@@ -253,6 +256,21 @@
             type = "app";
             program = "${wrapper}/bin/${name}";
           };
+
+        # Puts the skills above where a project's agents look.
+        skillsApp = {
+          type = "app";
+          program = pkgs.lib.getExe (
+            pkgs.writeShellApplication {
+              name = "design-skills";
+              runtimeInputs = gateRuntime;
+              text = ''
+                export DESIGN_SKILLS_DIR="''${DESIGN_SKILLS_DIR:-${designSkills}}"
+                exec ${gateBundle}/scripts/link-skills "$@"
+              '';
+            }
+          );
+        };
 
         # The composite check app is also exposed to the self-test fixture so
         # the public render and freshness entry points remain covered.
@@ -508,6 +526,7 @@
             "scripts/layer-integrity"
             "scripts/design-units"
             "scripts/design-review"
+            "scripts/link-skills"
           ];
           settings.global.excludes = [
             # The widget gallery is the renderer-drift TEST FIXTURE, and a
@@ -548,6 +567,19 @@
             export DESIGN_CHECK_APP=${checkApp.program}
             export DESIGN_CONTEXT_APP=${(gateApp "context" "design-context").program}
             export DESIGN_UNITS_APP=${(gateApp "units" "design-units").program}
+            export DESIGN_SKILLS_APP=${skillsApp.program}
+          '';
+        };
+
+        # A host's dev shell takes this one in, and each time it opens the
+        # skills of the pinned version are linked:
+        #
+        #   pkgs.mkShell { inputsFrom = [ design-layer.devShells.${system}.skills ]; }
+        #
+        # A skill that cannot be linked is reported and never stops the shell.
+        devShells.skills = pkgs.mkShellNoCC {
+          shellHook = ''
+            ${skillsApp.program} --if-ignored || true
           '';
         };
 
@@ -558,6 +590,9 @@
           type = "app";
           program = pkgs.lib.getExe snips;
         };
+
+        packages.skills = designSkills;
+        apps.skills = skillsApp;
 
         packages.gate-bundle = gateBundle;
         packages.default = gateBundle;
@@ -726,20 +761,23 @@
         # THIS REPOSITORY'S OWN LAYER, gated the way a host gates its own.
         # docs/design describes this repo's parts as units, the PDF beside it
         # is rendered from them, and lib/, schema/, fixtures/, scripts/ and
-        # skills/ each carry a folder contract generated from them. Nothing
+        # .agents/skills/ each carry a folder contract generated from them. Nothing
         # held those artifacts to their source: a unit could change, or a
         # generated region be edited by hand, and `nix flake check` and CI
         # stayed green. This runs the public check app over the checkout — the
         # PDF fresh, every link resolving, every folder contract fresh — so a
         # change to a unit that was not regenerated fails here.
         #
-        # The sandbox copy is not a git work tree, so the scans walk the tree
-        # and the uncovered-directory report says it did not run. Neither
-        # changes what is checked: the copy holds exactly the tracked files.
-        checks.own-layer = pkgs.runCommand "own-layer" { } ''
+        # The sandbox copy is made a git work tree, because outside one the scan
+        # of instruction files passes over hidden folders, and .agents/skills
+        # is one. The copy holds exactly the tracked files.
+        checks.own-layer = pkgs.runCommand "own-layer" { nativeBuildInputs = [ pkgs.git ]; } ''
           cp -r ${./.} repo
           chmod -R u+w repo
           cd repo
+          export HOME="$TMPDIR"
+          git init -q .
+          git add -A
           ${checkApp.program} docs/design .
           touch $out
         '';
@@ -779,6 +817,7 @@
               export DESIGN_CHECK_APP=${checkApp.program}
               export DESIGN_CONTEXT_APP=${(gateApp "context" "design-context").program}
               export DESIGN_UNITS_APP=${(gateApp "units" "design-units").program}
+              export DESIGN_SKILLS_APP=${skillsApp.program}
               # The tests exec the gate scripts directly; /usr/bin/env does
               # not exist in the sandbox.
               patchShebangs scripts
@@ -796,6 +835,7 @@
               bash ./scripts/diagram-viewpoints.test.sh
               bash ./scripts/typst-layer.test.sh
               bash ./scripts/token-coverage.test.sh
+              bash ./scripts/link-skills.test.sh
               touch $out
             '';
 

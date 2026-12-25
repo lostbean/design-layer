@@ -218,7 +218,7 @@ layer. One thing is generated beside the source it describes: a directory a
   authoring guidance, not a mechanical correctness property.
 - **Its own design layer is not its proof of correctness.** The repository
   carries a concise layer under `docs/design/` that describes its parts as
-  units, and `lib/`, `schema/`, `fixtures/`, `scripts/`, and `skills/` each
+  units, and `lib/`, `schema/`, `fixtures/`, `scripts/`, and `.agents/skills/` each
   carry the generated folder contract. `nix flake check` gates that layer —
   its PDF, its links, and its folder contracts — which exercises integration.
   Correctness is proven by the self-tests under
@@ -238,12 +238,13 @@ layer. One thing is generated beside the source it describes: a directory a
 
 ```
 scripts/     the gate: design-aggregate, design-context, design-units, layer-integrity,
-             token-coverage, render-project
+             token-coverage, render-project, link-skills
 lib/         the hand-written Typst library the layer calls
 schema/      the ONE declared schema — block vocabulary, anchors, layout, enums
 fixtures/    the gallery: every projected function, and the renderer-drift tripwire;
              and the schema as it stood before the unit block, for the old-schema test
-skills/      the authoring guidance an agent loads to write a well-formed layer
+.agents/skills/  the authoring guidance an agent loads to write a well-formed layer;
+             .claude/skills/ links to it
 docs/design/ this repository's own layer: its parts as units, and the rendered PDF
 ```
 
@@ -251,19 +252,42 @@ docs/design/ this repository's own layer: its parts as units, and the rendered P
 
 Two skills travel with the gate bundle:
 
-- [document-design](skills/document-design/SKILL.md) guides what to document,
+- [document-design](.agents/skills/document-design/SKILL.md) guides what to document,
   where to stop, and how to represent the system for humans and code agents.
   It starts from the use case and explains the principal abstractions and how
   they cooperate. Code remains authoritative for implementation detail.
-- [design-document-syntax](skills/design-document-syntax/SKILL.md) specifies
+- [design-document-syntax](.agents/skills/design-document-syntax/SKILL.md) specifies
   file homes, Typst calls, block contracts, anchors, and mechanical checks.
 
 Read `document-design` to create or revise the architectural explanation.
-Read `design-document-syntax` for the exact notation. Both are available under
-`skills/` in the `gate-bundle` store path; a host can expose those directories
-through its agent's skill discovery mechanism. No separate design workflow is
-required to use them. Architecture selection and improvement remain outside
-this repository's responsibility.
+Read `design-document-syntax` for the exact notation. No separate design
+workflow is required to use them. Architecture selection and improvement remain
+outside this repository's responsibility.
+
+An agent looks for skills only in the project it works in. A project that pins
+this flake takes the `skills` shell into its own, and the skills of the pinned
+version are linked each time the shell opens:
+
+```nix
+devShells.default = pkgs.mkShell {
+  inputsFrom = [ design-layer.devShells.${system}.skills ];
+};
+```
+
+The real entry is `.agents/skills/<skill>`, and `.claude/skills/<skill>` links to
+it. Both lead into one machine's Nix store, so the project ignores them, and the
+shell links nothing until it does:
+
+```gitignore
+/.agents/skills/design-document-syntax
+/.agents/skills/document-design
+/.claude/skills/design-document-syntax
+/.claude/skills/document-design
+```
+
+A skill of the project's own with the same name is reported and left alone.
+`nix run <this-flake>#skills` links them without a dev shell. Someone who opens
+neither has no links, so name that command in the project's `AGENTS.md`.
 
 ### Design units
 

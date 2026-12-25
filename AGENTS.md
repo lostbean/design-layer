@@ -2,8 +2,9 @@
 
 This repository owns design documentation guidance and its mechanical tools:
 the renderer, the projector, the block contracts, and the gate.
-`skills/document-design/SKILL.md` guides what to document and where to stop.
-`skills/design-document-syntax/SKILL.md` owns notation and mechanical contracts.
+`.agents/skills/document-design/SKILL.md` guides what to document and where to stop.
+`.agents/skills/design-document-syntax/SKILL.md` owns notation and mechanical contracts.
+`.claude/skills/` holds only links to them.
 Code remains authoritative for implemented detail; the layer explains purpose,
 boundaries, principal abstractions, and their cooperation. Choosing or improving
 a system's architecture is outside this repository's scope.
@@ -75,6 +76,7 @@ nix run .#units   -- <layer-root> <repo-root> --nested-project <project-root>
 nix run .#check   -- <layer-root> <repo-root>
 nix run .#lint    -- <layer-root>            # the guideline sweep, never a gate
 nix run .#project -- schema/design-schema.json <out-dir>
+nix run .#skills  -- [<project-root>]        # link the pinned skills into a project
 nix run .#context -- <layer-root> --estimate
 nix run .#context -- <layer-root> --manifest
 nix run .#context -- <layer-root> --section 1.1 --expect-digest <digest>
@@ -106,6 +108,7 @@ nix develop --command bash scripts/designlib-native.test.sh
 nix develop --command bash scripts/typst-layer.test.sh
 nix develop --command bash scripts/vendored-offline.test.sh
 nix develop --command bash scripts/design-units.test.sh
+nix develop --command bash scripts/link-skills.test.sh
 ```
 
 ## What is generated, and what is authored
@@ -136,7 +139,7 @@ guarantee, `rules.typ` the guideline-versus-failure split, then one file per
 block family. `designlib.typ` is the entry point and lists the whole map.
 
 **The folder contracts ARE generated.** `lib/`, `schema/`, `fixtures/`,
-`scripts/` and `skills/` each carry an `AGENTS.md` whose marked region is
+`scripts/` and `.agents/skills/` each carry an `AGENTS.md` whose marked region is
 written from the units in `docs/design/design.typ`, and the rendered
 `docs/design/design-layer.pdf` is written from the same source. Change the
 unit, then regenerate both through their owners and gate the result:

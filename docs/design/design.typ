@@ -96,24 +96,28 @@
     #unit(
       id: "documentation-guidance",
       title: "Documentation guidance",
-      overview: [Two skills travel in the bundle. `document-design` selects
+      overview: [Two skills travel with the gate. `document-design` selects
         what a newcomer needs and where explanation stops.
         `design-document-syntax` owns exact notation and mechanical contracts.],
       interface: (
-        [`skills/document-design/SKILL.md` states the baseline unit contract
+        [`.agents/skills/document-design/SKILL.md` states the baseline unit contract
           and when each optional block applies.],
-        [`skills/design-document-syntax/SKILL.md` states file homes, calls,
-          vocabularies, and commands.],
+        [`.agents/skills/design-document-syntax/SKILL.md` states file homes,
+          calls, vocabularies, and commands.],
+        [The `skills` app links both into a host project, and a dev shell that
+          includes the `skills` shell does so each time it opens.],
       ),
       invariants: (
         [The syntax skill describes only what the library, the schema, or a
           gate script decides.],
         [Neither skill names a sibling framework or a host workflow.],
+        [A host links the skills of the version it pins and keeps no copy.],
       ),
       side-effects: (),
-      verification: [None mechanical. The gallery and the self-tests hold the
-        contracts the skills describe.],
-      paths: ("skills",),
+      verification: [`scripts/link-skills.test.sh` holds the linking. Nothing
+        mechanical holds the text: the gallery and the self-tests hold the
+        contracts it describes.],
+      paths: (".agents/skills",),
     )
 
     #unit(
